@@ -6,7 +6,7 @@ A gym app that logs your sets by voice. Say *"aaj bench 60 kg, 3 sets of 8"* and
 For a machine you don't know, it shows a video, three form cues, and reads them out loud.
 At the end of a session it adds up what you did: total weight lifted, personal bests, and an estimated calorie burn.
 
-Built for the **Sarvam Year-End Hackathon** · Hit the Gym track · solo.
+**Live:** https://badhao.onrender.com · Built for the **Sarvam Year-End Hackathon** · Hit the Gym track · solo.
 
 ---
 
