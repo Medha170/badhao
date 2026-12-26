@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0f0e0c" />
+  <title>Badhao — ek aur set, ek aur kilo</title>
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <div class="brand">BADHAO</div>
+      <div class="tagline">ek aur set, ek aur kilo</div>
+    </div>
+  </header>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <main id="app">
+    <!-- ------------------------------------------------ TODAY -->
+    <section id="view-today" class="view">
+      <div id="today-empty" class="card center">
+        <h2>Aaj ka workout</h2>
+        <p class="muted">Start a session, log every set, see the numbers at the end.</p>
+        <button id="btn-start" class="primary">Start workout</button>
+      </div>
+
+      <div id="today-active" class="hidden">
+        <div class="row-between">
+          <h2>Today's session</h2>
+          <span id="session-meta" class="muted small"></span>
+        </div>
+
+        <form id="form-set" class="card">
+          <label for="set-exercise">Exercise</label>
+          <select id="set-exercise" required></select>
+
+          <div class="grid2">
+            <div>
+              <label for="set-weight">Weight (kg)</label>
+              <input id="set-weight" type="number" inputmode="decimal" step="0.5" min="0" value="20" required />
+            </div>
+            <div>
+              <label for="set-reps">Reps</label>
+              <input id="set-reps" type="number" inputmode="numeric" min="1" max="500" value="8" required />
+            </div>
+          </div>
+
+          <button class="primary" type="submit">Add set</button>
+        </form>
+
+        <div id="sets-list" class="sets"></div>
+
+        <div class="totals card">
+          <div><span class="muted small">Sets</span><strong id="total-sets">0</strong></div>
+          <div><span class="muted small">Tonnage</span><strong id="total-tonnage">0 kg</strong></div>
+        </div>
+
+        <button id="btn-finish" class="ghost">Finish session</button>
+      </div>
+    </section>
+
+    <!-- ------------------------------------------------ COACH -->
+    <section id="view-coach" class="view hidden">
+      <h2 id="coach-title">Exercise coach</h2>
+      <input id="coach-search" type="search" placeholder="Search a lift or muscle — bench, rdl, quads" />
+      <div id="coach-list" class="list"></div>
+      <div id="coach-detail" class="hidden"></div>
+    </section>
+
+    <!-- ------------------------------------------------ HISTORY -->
+    <section id="view-history" class="view hidden">
+      <h2>Sessions</h2>
+      <div id="history-list" class="list"></div>
+    </section>
+
+    <!-- ------------------------------------------------ SUMMARY -->
+    <section id="view-summary" class="view hidden"></section>
+  </main>
+
+  <nav class="nav">
+    <button data-view="today" class="active">Today</button>
+    <button data-view="coach">Coach</button>
+    <button data-view="history">History</button>
+  </nav>
+
+  <footer class="stamp">Badhao v0.2.0 · UI build 26 Dec 2026</footer>
+
+  <script src="/static/app.js?v=3"></script>
+</body>
+</html>

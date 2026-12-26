@@ -126,3 +126,12 @@ def test_calorie_estimate_formula():
     assert summary.estimate_kcal(60, 70) == 350
     assert summary.estimate_kcal(60, 90) == 450
     assert summary.estimate_kcal(0, 70) == 0
+
+
+def test_phone_ui_is_served(client):
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "text/html" in page.headers["content-type"]
+    assert "BADHAO" in page.text
+    assert client.get("/static/app.js").status_code == 200
+    assert client.get("/static/styles.css").status_code == 200

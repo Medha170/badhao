@@ -8,14 +8,19 @@ from __future__ import annotations
 import sqlite3
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from . import db, summary
 from .schemas import ProfileIn, SessionIn, SetIn
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
+
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 def now_iso() -> str:
@@ -37,6 +42,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 def get_conn():
@@ -253,4 +259,5 @@ def update_profile(body: ProfileIn, conn: sqlite3.Connection = Depends(get_conn)
 
 @app.get("/")
 def root():
-    return {"name": "Badhao API", "version": __version__, "docs": "/docs"}
+    """The phone UI. The JSON API lives under /api/*; docs at /docs."""
+    return FileResponse(STATIC_DIR / "index.html")

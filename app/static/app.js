@@ -1,0 +1,416 @@
+/* Badhao — phone UI (vanilla JS, no build step) */
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const state = { sessionId: null, exercises: [] };
+
+  // ------------------------------------------------------------ helpers
+  async function api(path, options = {}) {
+    const res = await fetch(path, {
+      headers: { "Content-Type": "application/json" },
+      ...options,
+    });
+    if (res.status === 204) return null;
+    let body = null;
+    try {
+      body = await res.json();
+    } catch (_) {
+      /* empty body */
+    }
+    if (!res.ok) throw new Error((body && body.detail) || `Request failed (${res.status})`);
+    return body;
+  }
+
+  function el(tag, props = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (v === null || v === undefined) continue;
+      if (k === "class") node.className = v;
+      else if (k === "text") node.textContent = v;
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v);
+    }
+    for (const child of children) if (child) node.appendChild(child);
+    return node;
+  }
+
+  let toastTimer = null;
+  function toast(msg, isPr = false) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.classList.toggle("pr", isPr);
+    t.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.add("hidden"), 2200);
+  }
+
+  const fmt = (n) => {
+    const v = Number(n);
+    return Number.isInteger(v) ? String(v) : v.toFixed(1);
+  };
+  const timeOf = (iso) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const dateOf = (iso) =>
+    new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" }) + " · " + timeOf(iso);
+
+  function show(view) {
+    $("toast").classList.add("hidden");
+    document.querySelectorAll(".view").forEach((v) => v.classList.add("hidden"));
+    $("view-" + view).classList.remove("hidden");
+    document.querySelectorAll(".nav button").forEach((b) =>
+      b.classList.toggle("active", b.dataset.view === view)
+    );
+    window.scrollTo(0, 0);
+  }
+
+  // ------------------------------------------------------------ exercises
+  async function loadExercises() {
+    const data = await api("/api/exercises");
+    state.exercises = data.exercises;
+    $("set-exercise").replaceChildren(
+      ...state.exercises.map((ex) => el("option", { value: ex.id, text: ex.name }))
+    );
+  }
+
+  // ------------------------------------------------------------ session
+  async function startSession() {
+    try {
+      const s = await api("/api/sessions", { method: "POST", body: JSON.stringify({}) });
+      state.sessionId = s.id;
+      localStorage.setItem("badhao_session", String(s.id));
+      await renderSession();
+    } catch (e) {
+      toast("Could not start a session: " + e.message);
+    }
+  }
+
+  async function renderSession() {
+    const s = await api(`/api/sessions/${state.sessionId}`);
+    $("today-empty").classList.add("hidden");
+    $("today-active").classList.remove("hidden");
+    $("session-meta").textContent = "started " + timeOf(s.started_at);
+
+    const list = $("sets-list");
+    list.replaceChildren();
+    if (s.sets.length === 0) {
+      list.appendChild(
+        el("p", { class: "muted small center", text: "No sets yet — add your first one above." })
+      );
+    }
+
+    // group the sets by exercise, keeping the order they were first logged in
+    const groups = new Map();
+    for (const set of s.sets) {
+      if (!groups.has(set.exercise_id)) {
+        groups.set(set.exercise_id, { name: set.exercise_name, sets: [] });
+      }
+      groups.get(set.exercise_id).sets.push(set);
+    }
+
+    for (const g of groups.values()) {
+      const group = el("div", { class: "set-group" }, [
+        el("div", { class: "set-group-head" }, [
+          el("strong", { text: g.name }),
+          el("span", {
+            class: "muted small",
+            text: `${g.sets.length} set${g.sets.length > 1 ? "s" : ""}`,
+          }),
+        ]),
+      ]);
+      for (const set of g.sets) {
+        group.appendChild(
+          el("div", { class: "set-row" }, [
+            el("span", { class: "set-main" }, [
+              el("span", { class: "kg", text: `${fmt(set.weight_kg)} kg` }),
+              el("span", { text: `  ×  ${set.reps} reps` }),
+            ]),
+            el("button", {
+              class: "del",
+              "aria-label": "Delete set",
+              text: "×",
+              onclick: () => removeSet(set.id),
+            }),
+          ])
+        );
+      }
+      list.appendChild(group);
+    }
+
+    const tonnage = s.sets.reduce((sum, x) => sum + x.weight_kg * x.reps, 0);
+    $("total-sets").textContent = String(s.sets.length);
+    $("total-tonnage").textContent = `${fmt(tonnage)} kg`;
+  }
+
+  async function addSet(evt) {
+    evt.preventDefault();
+    if (!state.sessionId) return;
+    const exercise_id = $("set-exercise").value;
+    const weight_kg = Number($("set-weight").value);
+    const reps = Number($("set-reps").value);
+    if (!exercise_id || !(weight_kg >= 0) || !(reps >= 1)) {
+      toast("Check the weight and reps");
+      return;
+    }
+    try {
+      const res = await api(`/api/sessions/${state.sessionId}/sets`, {
+        method: "POST",
+        body: JSON.stringify({ exercise_id, weight_kg, reps, source: "manual" }),
+      });
+      toast(
+        res.is_pr
+          ? `PR! ${fmt(weight_kg)} kg × ${reps}`
+          : `Set added · ${fmt(weight_kg)} kg × ${reps}`,
+        res.is_pr
+      );
+      await renderSession();
+    } catch (e) {
+      toast("Could not add the set: " + e.message);
+    }
+  }
+
+  async function removeSet(setId) {
+    try {
+      await api(`/api/sets/${setId}`, { method: "DELETE" });
+      await renderSession();
+    } catch (e) {
+      toast("Could not delete: " + e.message);
+    }
+  }
+
+  async function finishSession() {
+    try {
+      const s = await api(`/api/sessions/${state.sessionId}/finish`, { method: "POST" });
+      localStorage.removeItem("badhao_session");
+      state.sessionId = null;
+      $("today-active").classList.add("hidden");
+      $("today-empty").classList.remove("hidden");
+      renderSummary(s);
+      show("summary");
+    } catch (e) {
+      toast("Could not finish the session: " + e.message);
+    }
+  }
+
+  // ------------------------------------------------------------ summary
+  function stat(label, value) {
+    return el("div", { class: "stat" }, [
+      el("span", { text: label }),
+      el("strong", { text: value }),
+    ]);
+  }
+
+  function renderSummary(s) {
+    const view = $("view-summary");
+    view.replaceChildren();
+
+    view.appendChild(el("h2", { text: "Session done" }));
+    view.appendChild(
+      el("div", { class: "stats" }, [
+        stat("Tonnage", `${fmt(s.tonnage_kg)} kg`),
+        stat("Sets", String(s.sets)),
+        stat("Est. kcal", `≈ ${s.est_kcal}`),
+      ])
+    );
+    view.appendChild(
+      el("p", {
+        class: "muted small",
+        text: "Calories are an estimate (MET × body weight × time), not a measurement.",
+      })
+    );
+
+    view.appendChild(el("h3", { text: "Personal bests" }));
+    if (s.prs.length === 0) {
+      view.appendChild(
+        el("p", { class: "muted small", text: "No PRs today. Next session: ek aur kilo." })
+      );
+    } else {
+      for (const pr of s.prs) {
+        view.appendChild(
+          el("div", { class: "pr" }, [
+            el("span", { text: pr.name }),
+            el("span", {
+              class: "new",
+              text:
+                pr.previous_best_kg === null
+                  ? `${fmt(pr.weight_kg)} kg · first time`
+                  : `${fmt(pr.weight_kg)} kg (was ${fmt(pr.previous_best_kg)})`,
+            }),
+          ])
+        );
+      }
+    }
+
+    view.appendChild(el("h3", { text: "By exercise" }));
+    for (const ex of s.per_exercise) {
+      view.appendChild(
+        el("div", { class: "pr" }, [
+          el("span", { text: ex.name }),
+          el("span", { class: "muted", text: `${ex.sets} sets · ${fmt(ex.tonnage_kg)} kg` }),
+        ])
+      );
+    }
+
+    view.appendChild(
+      el("button", { class: "primary", text: "Back to today", onclick: () => show("today") })
+    );
+  }
+
+  // ------------------------------------------------------------ coach
+  let coachQuery = "";
+
+  async function loadCoachList(q = coachQuery) {
+    coachQuery = q;
+    try {
+      const data = await api("/api/exercises" + (q ? `?q=${encodeURIComponent(q)}` : ""));
+      const list = $("coach-list");
+      list.replaceChildren();
+      if (data.count === 0) {
+        list.appendChild(
+          el("p", {
+            class: "muted small center",
+            text: 'No lift matches that. Try "bench", "squat", "back" or "quads".',
+          })
+        );
+        return;
+      }
+      for (const ex of data.exercises) {
+        list.appendChild(
+          el(
+            "button",
+            { class: "list-item", onclick: () => openCoach(ex.id) },
+            [
+              el("div", { text: ex.name }),
+              el("div", {
+                class: "sub",
+                text: [...ex.primary_muscles, ex.equipment].filter(Boolean).join(" · "),
+              }),
+            ]
+          )
+        );
+      }
+    } catch (e) {
+      toast("Could not load the library: " + e.message);
+    }
+  }
+
+  async function openCoach(id) {
+    try {
+      const ex = await api(`/api/exercises/${id}`);
+      $("coach-list").classList.add("hidden");
+      $("coach-search").classList.add("hidden");
+      $("coach-title").classList.add("hidden");
+
+      const detail = $("coach-detail");
+      detail.classList.remove("hidden");
+      detail.replaceChildren();
+
+      detail.appendChild(el("button", { class: "back-link", text: "← All exercises", onclick: closeCoach }));
+      detail.appendChild(el("h2", { text: ex.name }));
+      detail.appendChild(
+        el("div", { class: "chips" }, [
+          ...ex.primary_muscles.map((m) => el("span", { class: "chip", text: m })),
+          ...ex.secondary_muscles.map((m) => el("span", { class: "chip", text: m })),
+        ])
+      );
+      if (ex.equipment) {
+        detail.appendChild(el("p", { class: "muted small", text: `Equipment: ${ex.equipment}` }));
+      }
+
+      detail.appendChild(el("h3", { text: "How to do it" }));
+      const cues = el("div", { class: "card" });
+      ex.cues.forEach((c, i) => {
+        cues.appendChild(
+          el("div", { class: "cue" }, [
+            el("span", { class: "n", text: String(i + 1) }),
+            el("span", { text: c }),
+          ])
+        );
+      });
+      detail.appendChild(cues);
+
+      detail.appendChild(el("h3", { text: "Commonest mistake" }));
+      detail.appendChild(el("p", { text: ex.mistake }));
+
+      detail.appendChild(
+        el("a", {
+          class: "video-link",
+          href: ex.youtube_url,
+          target: "_blank",
+          rel: "noopener",
+          text: "▶ Watch the video",
+        })
+      );
+    } catch (e) {
+      toast("Could not open that lift: " + e.message);
+    }
+  }
+
+  function closeCoach() {
+    $("coach-detail").classList.add("hidden");
+    $("coach-list").classList.remove("hidden");
+    $("coach-search").classList.remove("hidden");
+    $("coach-title").classList.remove("hidden");
+  }
+
+  // ------------------------------------------------------------ history
+  async function loadHistory() {
+    try {
+      const data = await api("/api/sessions?limit=20");
+      const list = $("history-list");
+      list.replaceChildren();
+      if (data.sessions.length === 0) {
+        list.appendChild(el("p", { class: "muted small center", text: "No sessions yet." }));
+        return;
+      }
+      for (const s of data.sessions) {
+        list.appendChild(
+          el("div", { class: "list-item" }, [
+            el("div", { text: dateOf(s.started_at) }),
+            el("div", {
+              class: "sub",
+              text: `${s.sets} sets · ${fmt(s.tonnage_kg)} kg${s.ended_at ? "" : " · in progress"}`,
+            }),
+          ])
+        );
+      }
+    } catch (e) {
+      toast("Could not load history: " + e.message);
+    }
+  }
+
+  // ------------------------------------------------------------ boot
+  async function boot() {
+    try {
+      await loadExercises();
+    } catch (e) {
+      toast("Could not load exercises: " + e.message);
+    }
+
+    const saved = localStorage.getItem("badhao_session");
+    if (saved) {
+      state.sessionId = Number(saved);
+      try {
+        await renderSession();
+      } catch (_) {
+        state.sessionId = null;
+        localStorage.removeItem("badhao_session");
+      }
+    }
+
+    $("btn-start").addEventListener("click", startSession);
+    $("form-set").addEventListener("submit", addSet);
+    $("btn-finish").addEventListener("click", finishSession);
+    $("coach-search").addEventListener("input", (e) => loadCoachList(e.target.value));
+
+    document.querySelectorAll(".nav button").forEach((b) => {
+      b.addEventListener("click", () => {
+        const view = b.dataset.view;
+        show(view);
+        if (view === "coach" && $("coach-detail").classList.contains("hidden")) loadCoachList();
+        if (view === "history") loadHistory();
+      });
+    });
+  }
+
+  boot();
+})();

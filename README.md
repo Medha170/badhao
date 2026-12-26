@@ -10,15 +10,16 @@ Built for the **Sarvam Year-End Hackathon** · Hit the Gym track · solo.
 
 ---
 
-## What works today (step 1)
+## What works today (steps 1-2)
 
-- The exercise library: 39 lifts, each with muscles, equipment, 3 form cues, the commonest mistake, and a video link
-- Starting a session and logging sets (weight, reps, optional RIR)
-- Instant PR check on every set
-- Session summary: tonnage, sets, PRs, and an estimated calorie burn
-- Profile: body weight (drives the calorie estimate) and rest time
+- **Phone UI** (served at `/`): Today, Coach and History tabs
+  - start a session, pick a lift, log weight × reps, delete a set, see sets and tonnage add up
+  - a PR toast the moment a set beats your best
+  - session summary: tonnage, sets, estimated kcal, personal bests, per-exercise breakdown
+  - exercise coach: search a lift, see its muscles, 3 form cues, the commonest mistake, and a video link
+- **API**: the exercise library (39 lifts), sessions, sets, summary, profile
 
-Not built yet: the phone UI, voice logging, the exercise coach screen, spoken cues, a deploy.
+Not built yet: voice logging, spoken cues, a rest timer, the deploy.
 
 ## Stack
 
@@ -35,13 +36,16 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs for the interactive API docs.
 
 ```bash
-pytest -q          # 9 tests, all green
+pytest -q          # 10 tests, all green
 ```
+
+Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
 
 ## API
 
 | Method | Path | What it does |
 | --- | --- | --- |
+| GET | `/` | the phone UI (HTML + `app/static/app.js`, `styles.css`) |
 | GET | `/api/health` | liveness + version |
 | GET | `/api/exercises?q=bench` | search the library by name, spoken alias or muscle |
 | GET | `/api/exercises/{id}` | cues, muscles, equipment, video link |
@@ -95,8 +99,8 @@ profile(key, value)          -- body_weight_kg, rest_seconds
 
 ## Roadmap
 
-- [ ] Phone UI: today's workout, exercise coach, voice log, summary
+- [x] Phone UI: today's workout, exercise coach, summary
 - [ ] Voice logging: Saaras v4 → Sarvam 105B → a set you confirm with one tap
-- [ ] Exercise coach: video + 3 cues, read aloud by Bulbul v3
+- [ ] Exercise coach: 3 cues read aloud by Bulbul v3
 - [ ] Rest timer with a spoken countdown
 - [ ] Deploy + README + demo video
