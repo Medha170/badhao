@@ -44,6 +44,20 @@ pytest -q          # 26 tests, all green
 
 Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
 
+## Deploy (Render, free)
+
+`render.yaml` is a Blueprint — Render reads it and sets everything up.
+
+1. render.com → **New → Blueprint** → pick the `badhao` GitHub repo.
+2. It asks for `SARVAM_API_KEY` — paste your `badhao-dev` key (it is stored in Render, never in git).
+3. Deploy. You get a URL like `https://badhao.onrender.com`; the health check is `/api/health`.
+4. Open that URL on your phone — it is HTTPS, so the microphone and audio work there too.
+
+Notes:
+- A free instance sleeps when idle; the first visit after a nap takes a little while to wake.
+- On the free plan the disk is ephemeral: the SQLite file is rebuilt and reseeded (40 lifts) whenever the service restarts, so logged sessions do not survive a restart. Fine for a demo.
+- `Dockerfile` is in the repo if you would rather use Hugging Face Spaces, Fly or Railway.
+
 ## API
 
 | Method | Path | What it does |
