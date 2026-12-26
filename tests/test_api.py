@@ -1,0 +1,128 @@
+"""End-to-end tests for the Badhao API. Run: pytest -q"""
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import summary
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("BADHAO_DB", str(tmp_path / "test.db"))
+    from app.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+def test_health(client):
+    r = client.get("/api/health")
+    assert r.status_code == 200
+    assert r.json()["ok"] is True
+
+
+def test_library_is_seeded_and_searchable(client):
+    all_ex = client.get("/api/exercises").json()
+    assert all_ex["count"] >= 35
+
+    bench = client.get("/api/exercises", params={"q": "bench"}).json()
+    ids = [e["id"] for e in bench["exercises"]]
+    assert "barbell-bench-press" in ids
+
+    # spoken alias matches too
+    alias = client.get("/api/exercises", params={"q": "rdl"}).json()
+    assert [e["id"] for e in alias["exercises"]] == ["romanian-deadlift"]
+
+
+def test_exercise_detail_has_cues_and_a_video_link(client):
+    ex = client.get("/api/exercises/barbell-back-squat").json()
+    assert ex["name"] == "Barbell Back Squat"
+    assert len(ex["cues"]) == 3
+    assert "quads" in ex["primary_muscles"]
+    assert ex["youtube_url"].startswith("https://www.youtube.com/")
+    assert client.get("/api/exercises/not-a-lift").status_code == 404
+
+
+def test_logging_a_session_and_the_summary_maths(client):
+    sid = client.post("/api/sessions", json={"note": "push day"}).json()["id"]
+
+    first = client.post(
+        f"/api/sessions/{sid}/sets",
+        json={"exercise_id": "barbell-bench-press", "weight_kg": 60, "reps": 8},
+    ).json()
+    assert first["is_pr"] is True
+    assert first["previous_best_kg"] is None
+
+    client.post(f"/api/sessions/{sid}/sets",
+                json={"exercise_id": "barbell-bench-press", "weight_kg": 60, "reps": 8})
+    client.post(f"/api/sessions/{sid}/sets",
+                json={"exercise_id": "barbell-bench-press", "weight_kg": 65, "reps": 6})
+
+    s = client.post(f"/api/sessions/{sid}/finish").json()
+    assert s["sets"] == 3
+    assert s["exercises"] == 1
+    # 60*8 + 60*8 + 65*6 = 480 + 480 + 390 = 1350
+    assert s["tonnage_kg"] == 1350.0
+    assert s["kcal_is_estimate"] is True
+    assert [p["exercise_id"] for p in s["prs"]] == ["barbell-bench-press"]
+    assert s["per_exercise"][0]["best_weight_kg"] == 65.0
+
+    # the session is readable back with its sets
+    got = client.get(f"/api/sessions/{sid}").json()
+    assert len(got["sets"]) == 3
+    assert got["sets"][0]["exercise_name"] == "Barbell Bench Press"
+
+
+def test_pr_is_judged_against_earlier_sessions(client):
+    s1 = client.post("/api/sessions", json={}).json()["id"]
+    client.post(f"/api/sessions/{s1}/sets",
+                json={"exercise_id": "barbell-back-squat", "weight_kg": 80, "reps": 5})
+    client.post(f"/api/sessions/{s1}/finish")
+
+    s2 = client.post("/api/sessions", json={}).json()["id"]
+    same = client.post(f"/api/sessions/{s2}/sets",
+                       json={"exercise_id": "barbell-back-squat", "weight_kg": 80, "reps": 5}).json()
+    assert same["is_pr"] is False
+    assert same["previous_best_kg"] == 80.0
+
+    heavier = client.post(f"/api/sessions/{s2}/sets",
+                          json={"exercise_id": "barbell-back-squat", "weight_kg": 85, "reps": 5}).json()
+    assert heavier["is_pr"] is True
+    assert heavier["previous_best_kg"] == 80.0
+
+    s = client.post(f"/api/sessions/{s2}/finish").json()
+    assert s["prs"][0]["weight_kg"] == 85.0
+    assert s["prs"][0]["previous_best_kg"] == 80.0
+
+
+def test_bad_input_is_rejected(client):
+    sid = client.post("/api/sessions", json={}).json()["id"]
+    bad_ex = client.post(f"/api/sessions/{sid}/sets",
+                         json={"exercise_id": "no-such-lift", "weight_kg": 20, "reps": 5})
+    assert bad_ex.status_code == 404
+    zero_reps = client.post(f"/api/sessions/{sid}/sets",
+                            json={"exercise_id": "push-up", "weight_kg": 0, "reps": 0})
+    assert zero_reps.status_code == 422
+    assert client.get("/api/sessions/9999").status_code == 404
+
+
+def test_deleting_a_set(client):
+    sid = client.post("/api/sessions", json={}).json()["id"]
+    set_id = client.post(f"/api/sessions/{sid}/sets",
+                         json={"exercise_id": "plank", "weight_kg": 0, "reps": 1}).json()["set"]["id"]
+    assert client.delete(f"/api/sets/{set_id}").status_code == 204
+    assert client.delete(f"/api/sets/{set_id}").status_code == 404
+    assert client.get(f"/api/sessions/{sid}").json()["sets"] == []
+
+
+def test_profile_drives_the_calorie_estimate(client):
+    assert client.get("/api/profile").json() == {"body_weight_kg": 70.0, "rest_seconds": 90}
+    assert client.put("/api/profile", json={"body_weight_kg": 55}).json()["body_weight_kg"] == 55.0
+
+
+def test_calorie_estimate_formula():
+    # MET 5.0 x 70 kg x 1 hour = 350 kcal
+    assert summary.estimate_kcal(60, 70) == 350
+    assert summary.estimate_kcal(60, 90) == 450
+    assert summary.estimate_kcal(0, 70) == 0

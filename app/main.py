@@ -1,0 +1,256 @@
+"""Badhao API — log a set, learn the lift, see the session add up.
+
+Run it:  uvicorn app.main:app --reload
+Docs:    http://127.0.0.1:8000/docs
+"""
+from __future__ import annotations
+
+import sqlite3
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+
+from . import db, summary
+from .schemas import ProfileIn, SessionIn, SetIn
+
+__version__ = "0.1.0"
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    conn = db.connect()
+    db.init_db(conn)
+    conn.close()
+    yield
+
+
+app = FastAPI(title="Badhao API", version=__version__, lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def get_conn():
+    conn = db.connect()
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def _session_or_404(conn: sqlite3.Connection, session_id: int) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"No session with id {session_id}")
+    return row
+
+
+def _exercise_or_404(conn: sqlite3.Connection, exercise_id: str) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM exercises WHERE id = ?", (exercise_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"No exercise with id '{exercise_id}'")
+    return row
+
+
+def _set_dict(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "session_id": row["session_id"],
+        "exercise_id": row["exercise_id"],
+        "exercise_name": row["exercise_name"],
+        "weight_kg": row["weight_kg"],
+        "reps": row["reps"],
+        "rir": row["rir"],
+        "source": row["source"],
+        "logged_at": row["logged_at"],
+    }
+
+
+def _sets_of_session(conn: sqlite3.Connection, session_id: int) -> list[dict]:
+    rows = conn.execute(
+        """SELECT s.*, e.name AS exercise_name
+           FROM sets s JOIN exercises e ON e.id = s.exercise_id
+           WHERE s.session_id = ? ORDER BY s.id""",
+        (session_id,),
+    ).fetchall()
+    return [_set_dict(r) for r in rows]
+
+
+# ------------------------------------------------------------------ basics
+@app.get("/api/health")
+def health():
+    return {"ok": True, "name": "badhao", "version": __version__}
+
+
+# ------------------------------------------------------------------ exercises
+@app.get("/api/exercises")
+def list_exercises(
+    q: str = Query(default="", description="search name, alias or muscle"),
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    """The exercise library. `q` matches the name, any spoken alias, or a muscle."""
+    rows = conn.execute("SELECT * FROM exercises ORDER BY name").fetchall()
+    needle = q.strip().lower()
+    out = []
+    for r in rows:
+        ex = db.exercise_from_row(r)
+        if needle:
+            hay = " ".join(
+                [ex["name"].lower(), *[a.lower() for a in ex["aliases"]],
+                 *[m.lower() for m in ex["primary_muscles"]],
+                 *[m.lower() for m in ex["secondary_muscles"]]]
+            )
+            if needle not in hay:
+                continue
+        out.append(
+            {
+                "id": ex["id"],
+                "name": ex["name"],
+                "primary_muscles": ex["primary_muscles"],
+                "equipment": ex["equipment"],
+            }
+        )
+    return {"count": len(out), "exercises": out}
+
+
+@app.get("/api/exercises/{exercise_id}")
+def get_exercise(exercise_id: str, conn: sqlite3.Connection = Depends(get_conn)):
+    """Everything the coach screen needs: cues, muscles, the video link."""
+    return db.exercise_from_row(_exercise_or_404(conn, exercise_id))
+
+
+# ------------------------------------------------------------------ sessions
+@app.post("/api/sessions", status_code=201)
+def start_session(body: SessionIn, conn: sqlite3.Connection = Depends(get_conn)):
+    cur = conn.execute(
+        "INSERT INTO sessions (started_at, note) VALUES (?, ?)", (now_iso(), body.note)
+    )
+    conn.commit()
+    row = _session_or_404(conn, cur.lastrowid)
+    return {"id": row["id"], "started_at": row["started_at"], "note": row["note"]}
+
+
+@app.get("/api/sessions")
+def list_sessions(limit: int = Query(default=20, ge=1, le=100),
+                  conn: sqlite3.Connection = Depends(get_conn)):
+    rows = conn.execute(
+        "SELECT * FROM sessions ORDER BY id DESC LIMIT ?", (limit,)
+    ).fetchall()
+    out = []
+    for r in rows:
+        agg = conn.execute(
+            "SELECT COUNT(*) AS n, COALESCE(SUM(weight_kg * reps), 0) AS tonnage FROM sets WHERE session_id = ?",
+            (r["id"],),
+        ).fetchone()
+        out.append(
+            {
+                "id": r["id"],
+                "started_at": r["started_at"],
+                "ended_at": r["ended_at"],
+                "sets": agg["n"],
+                "tonnage_kg": round(agg["tonnage"], 1),
+            }
+        )
+    return {"sessions": out}
+
+
+@app.get("/api/sessions/{session_id}")
+def get_session(session_id: int, conn: sqlite3.Connection = Depends(get_conn)):
+    row = _session_or_404(conn, session_id)
+    return {
+        "id": row["id"],
+        "started_at": row["started_at"],
+        "ended_at": row["ended_at"],
+        "note": row["note"],
+        "sets": _sets_of_session(conn, session_id),
+    }
+
+
+# ------------------------------------------------------------------ sets
+@app.post("/api/sessions/{session_id}/sets", status_code=201)
+def add_set(session_id: int, body: SetIn, conn: sqlite3.Connection = Depends(get_conn)):
+    """Log one set. Replies with whether it is a PR against everything logged before."""
+    _session_or_404(conn, session_id)
+    _exercise_or_404(conn, body.exercise_id)
+    logged_at = now_iso()
+    cur = conn.execute(
+        """INSERT INTO sets (session_id, exercise_id, weight_kg, reps, rir, source, logged_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (session_id, body.exercise_id, body.weight_kg, body.reps, body.rir, body.source, logged_at),
+    )
+    conn.commit()
+    row = conn.execute(
+        """SELECT s.*, e.name AS exercise_name
+           FROM sets s JOIN exercises e ON e.id = s.exercise_id WHERE s.id = ?""",
+        (cur.lastrowid,),
+    ).fetchone()
+    best_before = summary.previous_best(conn, body.exercise_id, logged_at)
+    return {
+        "set": _set_dict(row),
+        "is_pr": best_before is None or body.weight_kg > best_before,
+        "previous_best_kg": best_before,
+    }
+
+
+@app.delete("/api/sets/{set_id}", status_code=204)
+def delete_set(set_id: int, conn: sqlite3.Connection = Depends(get_conn)):
+    cur = conn.execute("DELETE FROM sets WHERE id = ?", (set_id,))
+    conn.commit()
+    if cur.rowcount == 0:
+        raise HTTPException(status_code=404, detail=f"No set with id {set_id}")
+
+
+# ------------------------------------------------------------------ summary
+@app.post("/api/sessions/{session_id}/finish")
+def finish_session(session_id: int, conn: sqlite3.Connection = Depends(get_conn)):
+    """End the session and return its summary: tonnage, PRs, estimated kcal."""
+    row = _session_or_404(conn, session_id)
+    if row["ended_at"] is None:
+        conn.execute("UPDATE sessions SET ended_at = ? WHERE id = ?", (now_iso(), session_id))
+        conn.commit()
+        row = _session_or_404(conn, session_id)
+    return summary.session_summary(conn, row, db.get_profile(conn)["body_weight_kg"])
+
+
+@app.get("/api/sessions/{session_id}/summary")
+def session_summary(session_id: int, conn: sqlite3.Connection = Depends(get_conn)):
+    row = _session_or_404(conn, session_id)
+    return summary.session_summary(conn, row, db.get_profile(conn)["body_weight_kg"])
+
+
+# ------------------------------------------------------------------ profile
+@app.get("/api/profile")
+def read_profile(conn: sqlite3.Connection = Depends(get_conn)):
+    return db.get_profile(conn)
+
+
+@app.put("/api/profile")
+def update_profile(body: ProfileIn, conn: sqlite3.Connection = Depends(get_conn)):
+    if body.body_weight_kg is not None:
+        conn.execute(
+            "INSERT INTO profile(key, value) VALUES ('body_weight_kg', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (str(body.body_weight_kg),),
+        )
+    if body.rest_seconds is not None:
+        conn.execute(
+            "INSERT INTO profile(key, value) VALUES ('rest_seconds', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (str(body.rest_seconds),),
+        )
+    conn.commit()
+    return db.get_profile(conn)
+
+
+@app.get("/")
+def root():
+    return {"name": "Badhao API", "version": __version__, "docs": "/docs"}
