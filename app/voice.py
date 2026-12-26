@@ -44,7 +44,9 @@ def find_exercises(text_norm: str, exercises: list[dict]) -> list[tuple[int, int
             needle = normalise(name)
             if not needle:
                 continue
-            for m in re.finditer(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", text_norm):
+            # tolerate a plural: "lat pulldowns", "squats", "bench presses"
+            pattern = rf"(?<![a-z0-9]){re.escape(needle)}(?:s|es)?(?![a-z0-9])"
+            for m in re.finditer(pattern, text_norm):
                 if best is None or (m.end() - m.start()) > (best[1] - best[0]):
                     best = (m.start(), m.end(), ex)
         if best:

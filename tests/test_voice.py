@@ -161,3 +161,16 @@ def test_speak_is_cached_for_repeated_phrases(client, monkeypatch):
     assert r1.status_code == r2.status_code == 200
     assert r1.content == r2.content == b"RIFFwav"
     assert len(calls) == 1  # Bulbul was paid for the line once, not twice
+
+
+def test_plural_lift_names_match_the_same_lift():
+    """'lat pulldowns' used to fall through to the 105B fallback."""
+    from app.seed_data import EXERCISES as SEED
+
+    exercises = [{"id": e["id"], "name": e["name"], "aliases": e.get("aliases", [])} for e in SEED]
+    sets = parse_rules("aaj lat pulldowns 45 kg 3 sets of 10", exercises)
+    assert len(sets) == 1
+    assert (sets[0]["exercise_id"], sets[0]["weight_kg"], sets[0]["reps"], sets[0]["sets"]) == (
+        "lat-pulldown", 45.0, 10, 3)
+    assert parse_rules("bench presses 60 kg 3 sets of 8", exercises)[0]["exercise_id"] == "barbell-bench-press"
+    assert parse_rules("squats 80 kg 5x5", exercises)[0]["exercise_id"] == "barbell-back-squat"

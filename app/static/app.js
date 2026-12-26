@@ -610,12 +610,13 @@
     rest.remaining = Math.max(5, Math.round(seconds || 90));
     $("rest-card").classList.remove("hidden");
     renderRest();
-    // warm the clips now so the 10-second call and the finish line play on time
-    speechUrl("10 seconds").catch(() => {});
+    // warm the clips now so the countdown plays on time: 10, 9, 8 ... in English,
+    // then the app's tagline when the rest is over
+    for (let n = 10; n >= 1; n--) speechUrl(String(n), "en-IN").catch(() => {});
     speechUrl("Rest over. Ek aur set.").catch(() => {});
     rest.id = setInterval(() => {
       rest.remaining -= 1;
-      if (rest.remaining === 10) sayClip("10 seconds");
+      if (rest.remaining >= 1 && rest.remaining <= 10) sayClip(String(rest.remaining), "en-IN");
       if (rest.remaining <= 0) {
         sayClip("Rest over. Ek aur set.");
         stopRest(true);
