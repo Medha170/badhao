@@ -1,0 +1,138 @@
+"""Voice logging: the rules parser and the /api/voice/* endpoints."""
+from __future__ import annotations
+
+import pytest
+
+from app.voice import normalise, parse_rules
+
+EXERCISES = [
+    {"id": "barbell-bench-press", "name": "Barbell Bench Press",
+     "aliases": ["bench press", "bench", "flat bench"]},
+    {"id": "barbell-back-squat", "name": "Barbell Back Squat",
+     "aliases": ["squat", "back squat"]},
+    {"id": "romanian-deadlift", "name": "Romanian Deadlift", "aliases": ["rdl"]},
+    {"id": "push-up", "name": "Push-Up", "aliases": ["push up", "push ups"]},
+]
+
+
+def one(text):
+    sets = parse_rules(text, EXERCISES)
+    assert len(sets) == 1, sets
+    return sets[0]
+
+
+def test_plain_sentence():
+    s = one("aaj bench press 60 kg 3 sets of 8")
+    assert (s["exercise_id"], s["weight_kg"], s["reps"], s["sets"]) == (
+        "barbell-bench-press", 60.0, 8, 3)
+    assert s["missing"] == []
+
+
+def test_sets_and_reps_written_as_5x5():
+    s = one("squat 80 kg 5x5")
+    assert (s["weight_kg"], s["reps"], s["sets"]) == (80.0, 5, 5)
+
+
+def test_hindi_number_words():
+    s = one("bench press 60 kilo teen set aath")
+    assert (s["weight_kg"], s["reps"], s["sets"]) == (60.0, 8, 3)
+
+
+def test_numbers_before_the_lift_name():
+    s = one("3 sets of 10 push ups")
+    assert (s["exercise_id"], s["reps"], s["sets"]) == ("push-up", 10, 3)
+    assert s["missing"] == ["weight"]
+
+
+def test_two_lifts_in_one_sentence():
+    sets = parse_rules("bench 60 kg 3 sets of 8 aur squat 80 kg 5x5", EXERCISES)
+    assert [(s["exercise_id"], s["weight_kg"], s["reps"], s["sets"]) for s in sets] == [
+        ("barbell-bench-press", 60.0, 8, 3),
+        ("barbell-back-squat", 80.0, 5, 5),
+    ]
+
+
+def test_sentence_with_no_lift():
+    assert parse_rules("aaj bahut maza aaya", EXERCISES) == []
+
+
+def test_normalise_units():
+    assert normalise("60 Kgs, 3 Sets of 8 Reps") == "60 kg 3 set of 8 rep"
+
+
+# ------------------------------------------------------------------ endpoints
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("BADHAO_DB", str(tmp_path / "voice.db"))
+    from app.main import app
+    from fastapi.testclient import TestClient
+
+    with TestClient(app) as c:
+        yield c
+
+
+def test_voice_parse_returns_sets_to_confirm(client, monkeypatch):
+    from app import sarvam
+
+    monkeypatch.setattr(
+        sarvam, "transcribe",
+        lambda *a, **k: {"transcript": "aaj bench press 60 kg 3 sets of 8", "language_code": "hi-IN"},
+    )
+    r = client.post("/api/voice/parse", files={"file": ("set.webm", b"fake-audio", "audio/webm")})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["parser"] == "rules"
+    assert body["transcript"].startswith("aaj bench")
+    assert body["sets"] == [{
+        "exercise_id": "barbell-bench-press",
+        "exercise_name": "Barbell Bench Press",
+        "weight_kg": 60.0,
+        "reps": 8,
+        "sets": 3,
+        "missing": [],
+    }]
+
+
+def test_voice_parse_with_no_lift_returns_empty(client, monkeypatch):
+    from app import sarvam
+
+    monkeypatch.setattr(sarvam, "transcribe",
+                        lambda *a, **k: {"transcript": "aaj bahut maza aaya", "language_code": "hi-IN"})
+    body = client.post("/api/voice/parse",
+                       files={"file": ("set.webm", b"fake-audio", "audio/webm")}).json()
+    assert body["sets"] == []
+    assert body["parser"] == "none"
+
+
+def test_voice_parse_reports_a_sarvam_failure(client, monkeypatch):
+    from app import sarvam
+
+    def boom(*a, **k):
+        raise sarvam.SarvamError(403, "invalid_api_key_error", "bad key")
+
+    monkeypatch.setattr(sarvam, "transcribe", boom)
+    r = client.post("/api/voice/parse", files={"file": ("set.webm", b"x", "audio/webm")})
+    assert r.status_code == 502
+    assert "Saaras failed" in r.json()["detail"]
+
+
+def test_speak_returns_wav(client, monkeypatch):
+    from app import sarvam
+
+    monkeypatch.setattr(sarvam, "speak", lambda *a, **k: b"RIFFfakewav")
+    r = client.post("/api/speak", json={"text": "Brace your core"})
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("audio/wav")
+    assert r.content == b"RIFFfakewav"
+
+
+def test_speak_reports_a_sarvam_failure(client, monkeypatch):
+    from app import sarvam
+
+    def boom(*a, **k):
+        raise sarvam.SarvamError(402, "insufficient_quota_error", "no credits")
+
+    monkeypatch.setattr(sarvam, "speak", boom)
+    r = client.post("/api/speak", json={"text": "hi"})
+    assert r.status_code == 502
+    assert "Bulbul failed" in r.json()["detail"]

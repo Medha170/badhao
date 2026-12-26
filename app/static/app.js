@@ -332,6 +332,14 @@
       detail.appendChild(el("p", { text: ex.mistake }));
 
       detail.appendChild(
+        el("button", {
+          class: "ghost",
+          text: "Read the cues aloud",
+          onclick: () => speakText(ex.cues.join(". ")),
+        })
+      );
+
+      detail.appendChild(
         el("a", {
           class: "video-link",
           href: ex.youtube_url,
@@ -378,6 +386,147 @@
     }
   }
 
+
+  // ------------------------------------------------------------ voice log
+  let recorder = null;
+  let chunks = [];
+
+  function setVoiceButton(recording) {
+    const b = $("btn-voice");
+    b.textContent = recording ? "● Recording… tap to stop" : "Speak your set";
+    b.classList.toggle("recording", recording);
+  }
+
+  async function toggleVoice() {
+    if (recorder && recorder.state === "recording") {
+      recorder.stop();
+      return;
+    }
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+      toast("This browser cannot record audio");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      chunks = [];
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size) chunks.push(e.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        // the recorder's mimeType can be "audio/webm;codecs=opus" — Sarvam wants the bare type
+        const mime = (recorder.mimeType || "audio/webm").split(";")[0];
+        const blob = new Blob(chunks, { type: mime });
+        setVoiceButton(false);
+        await sendVoice(blob, mime);
+      };
+      recorder.start();
+      setVoiceButton(true);
+    } catch (e) {
+      toast("Mic permission needed: " + e.message);
+    }
+  }
+
+  async function sendVoice(blob, mime) {
+    const fd = new FormData();
+    fd.append("file", blob, mime && mime.includes("mp4") ? "set.mp4" : "set.webm");
+    toast("Listening…");
+    try {
+      const res = await fetch("/api/voice/parse", { method: "POST", body: fd });
+      let body = {};
+      try {
+        body = await res.json();
+      } catch (_) {
+        /* not json */
+      }
+      if (!res.ok) throw new Error(body.detail || `voice parse failed (${res.status})`);
+      showVoiceResult(body);
+    } catch (e) {
+      toast("Could not understand that: " + e.message);
+    }
+  }
+
+  function showVoiceResult(res) {
+    const box = $("voice-result");
+    box.classList.remove("hidden");
+    box.replaceChildren();
+    box.appendChild(
+      el("p", { class: "muted small", text: `Heard: “${res.transcript || "(nothing)"}”` })
+    );
+    if (!res.sets || res.sets.length === 0) {
+      box.appendChild(
+        el("p", {
+          class: "small",
+          text: "No set found in that. Try: “bench press 60 kg, 3 sets of 8”.",
+        })
+      );
+      return;
+    }
+    for (const s of res.sets) {
+      const note =
+        `${fmt(s.weight_kg)} kg × ${s.reps} reps · ${s.sets} set${s.sets > 1 ? "s" : ""}` +
+        (s.missing && s.missing.length ? ` · check ${s.missing.join(", ")}` : "");
+      box.appendChild(
+        el("div", { class: "voice-row" }, [
+          el("div", {}, [el("strong", { text: s.exercise_name }), el("div", { class: "muted small", text: note })]),
+          el("button", { class: "add-btn", text: "Add", onclick: () => addVoiceSets(s) }),
+        ])
+      );
+    }
+    box.appendChild(
+      el("button", {
+        class: "ghost small-btn",
+        text: "Dismiss",
+        onclick: () => box.classList.add("hidden"),
+      })
+    );
+  }
+
+  async function addVoiceSets(s) {
+    try {
+      for (let i = 0; i < s.sets; i++) {
+        await api(`/api/sessions/${state.sessionId}/sets`, {
+          method: "POST",
+          body: JSON.stringify({
+            exercise_id: s.exercise_id,
+            weight_kg: s.weight_kg,
+            reps: s.reps,
+            source: "voice",
+          }),
+        });
+      }
+      $("voice-result").classList.add("hidden");
+      toast(`Added ${s.sets} × ${s.exercise_name}`);
+      await renderSession();
+    } catch (e) {
+      toast("Could not add: " + e.message);
+    }
+  }
+
+  // ------------------------------------------------------------ speak
+  async function speakText(text) {
+    toast("Speaking…");
+    try {
+      const res = await fetch("/api/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, language_code: "en-IN" }),
+      });
+      if (!res.ok) {
+        let body = {};
+        try {
+          body = await res.json();
+        } catch (_) {}
+        throw new Error(body.detail || `speak failed (${res.status})`);
+      }
+      const url = URL.createObjectURL(await res.blob());
+      new Audio(url).play();
+    } catch (e) {
+      toast("Could not speak: " + e.message);
+    }
+  }
+
   // ------------------------------------------------------------ boot
   async function boot() {
     try {
@@ -398,6 +547,7 @@
     }
 
     $("btn-start").addEventListener("click", startSession);
+    $("btn-voice").addEventListener("click", toggleVoice);
     $("form-set").addEventListener("submit", addSet);
     $("btn-finish").addEventListener("click", finishSession);
     $("coach-search").addEventListener("input", (e) => loadCoachList(e.target.value));

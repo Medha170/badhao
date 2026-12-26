@@ -225,3 +225,11 @@ button.ghost {
   white-space: nowrap;
 }
 .toast.pr { background: var(--good); }
+
+/* ---------------------------------------------------------------- voice */
+.voice-btn { margin: 0 0 12px; border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.voice-btn.recording { background: var(--accent); color: #16130a; }
+.voice-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }
+.voice-row:first-of-type { border-top: none; }
+.add-btn { background: var(--accent); color: #16130a; font-weight: 800; padding: 8px 14px; flex: 0 0 auto; }
+.small-btn { width: auto; padding: 8px 12px; font-size: 13px; }

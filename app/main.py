@@ -5,22 +5,39 @@ Docs:    http://127.0.0.1:8000/docs
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import db, summary
-from .schemas import ProfileIn, SessionIn, SetIn
+from . import db, sarvam, summary, voice
+from .schemas import ProfileIn, SessionIn, SetIn, SpeakIn
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+
+def _load_dotenv() -> None:
+    """Tiny .env reader: SARVAM_API_KEY stays on the machine, never in git."""
+    env_file = Path(__file__).resolve().parent.parent / ".env"
+    if not env_file.is_file():
+        return
+    for line in env_file.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_dotenv()
 
 
 def now_iso() -> str:
@@ -261,3 +278,46 @@ def update_profile(body: ProfileIn, conn: sqlite3.Connection = Depends(get_conn)
 def root():
     """The phone UI. The JSON API lives under /api/*; docs at /docs."""
     return FileResponse(STATIC_DIR / "index.html")
+
+
+# ------------------------------------------------------------------ voice
+@app.post("/api/voice/parse")
+async def voice_parse(
+    file: UploadFile = File(...),
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    """A short clip -> transcript (Saaras) -> sets to confirm (rules, else 105B)."""
+    audio = await file.read()
+    if not audio:
+        raise HTTPException(status_code=400, detail="Empty audio clip")
+    try:
+        stt = sarvam.transcribe(
+            audio,
+            filename=file.filename or "set.webm",
+            content_type=(file.content_type or "audio/webm").split(";")[0],
+        )
+    except sarvam.SarvamError as e:
+        raise HTTPException(
+            status_code=502, detail=f"Saaras failed ({e.status} {e.code}): {e.message}"
+        )
+
+    exercises = [db.exercise_from_row(r) for r in conn.execute("SELECT * FROM exercises")]
+    sets, parser_used = voice.parse_log(stt["transcript"], exercises)
+    return {
+        "transcript": stt["transcript"],
+        "language_code": stt["language_code"],
+        "sets": sets,
+        "parser": parser_used,
+    }
+
+
+@app.post("/api/speak")
+def speak(body: SpeakIn):
+    """Bulbul v3: text -> wav audio (the coach reads the form cues out loud)."""
+    try:
+        wav = sarvam.speak(body.text, body.language_code, body.speaker)
+    except sarvam.SarvamError as e:
+        raise HTTPException(
+            status_code=502, detail=f"Bulbul failed ({e.status} {e.code}): {e.message}"
+        )
+    return Response(content=wav, media_type="audio/wav")

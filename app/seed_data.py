@@ -90,7 +90,7 @@ EXERCISES = [
     {
         "id": "push-up",
         "name": "Push-Up",
-        "aliases": ["push up", "pushups", "push-ups"],
+        "aliases": ["push up", "push ups", "pushups", "push-ups"],
         "primary": ["chest"],
         "secondary": ["triceps", "core"],
         "equipment": "bodyweight",
@@ -136,7 +136,7 @@ EXERCISES = [
     {
         "id": "pull-up",
         "name": "Pull-Up",
-        "aliases": ["pull up", "pullups", "pull-ups"],
+        "aliases": ["pull up", "pull ups", "pullups", "pull-ups"],
         "primary": ["lats"],
         "secondary": ["biceps", "upper back"],
         "equipment": "pull-up bar",

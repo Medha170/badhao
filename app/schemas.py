@@ -21,3 +21,9 @@ class SetIn(BaseModel):
 class ProfileIn(BaseModel):
     body_weight_kg: float | None = Field(default=None, ge=30, le=300)
     rest_seconds: int | None = Field(default=None, ge=10, le=600)
+
+
+class SpeakIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1500)
+    language_code: str = "en-IN"
+    speaker: str = "shubh"

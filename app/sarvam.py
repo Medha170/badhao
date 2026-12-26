@@ -1,0 +1,112 @@
+"""Thin Sarvam API client for Badhao.
+
+Three calls, one key (SARVAM_API_KEY, sent as `api-subscription-key`):
+  - Saaras v4  : speech -> text  (POST /speech-to-text, multipart, <= 30 s clips)
+  - Bulbul v3  : text -> speech  (POST /text-to-speech, returns base64 wav)
+  - Sarvam 105B: chat            (POST /v2/chat/completions)
+"""
+from __future__ import annotations
+
+import base64
+import os
+
+import httpx
+
+BASE = "https://api.sarvam.ai"
+TIMEOUT = 60.0
+CHAT_TIMEOUT = 90.0
+
+
+class SarvamError(RuntimeError):
+    def __init__(self, status: int, code: str, message: str, request_id: str = ""):
+        self.status = status
+        self.code = code
+        self.message = message
+        self.request_id = request_id
+        super().__init__(f"Sarvam {status} {code}: {message}")
+
+
+def api_key() -> str:
+    return os.environ.get("SARVAM_API_KEY", "").strip()
+
+
+def has_key() -> bool:
+    return bool(api_key())
+
+
+def _headers() -> dict[str, str]:
+    key = api_key()
+    return {"api-subscription-key": key} if key else {}
+
+
+def _fail(resp: httpx.Response) -> None:
+    try:
+        err = (resp.json() or {}).get("error") or {}
+    except ValueError:
+        err = {}
+    raise SarvamError(
+        resp.status_code,
+        err.get("code", "http_error"),
+        err.get("message", resp.text[:200]),
+        err.get("request_id", ""),
+    )
+
+
+def transcribe(
+    audio: bytes,
+    filename: str = "set.webm",
+    content_type: str = "audio/webm",
+    mode: str = "codemix",
+    language_code: str = "unknown",
+) -> dict:
+    """Saaras v4: a clip of 30 s or less -> transcript."""
+    files = {"file": (filename, audio, content_type)}
+    data = {"model": "saaras:v4", "mode": mode, "language_code": language_code}
+    with httpx.Client(timeout=TIMEOUT) as client:
+        resp = client.post(f"{BASE}/speech-to-text", files=files, data=data, headers=_headers())
+    if resp.status_code != 200:
+        _fail(resp)
+    body = resp.json()
+    return {
+        "transcript": (body.get("transcript") or "").strip(),
+        "language_code": body.get("language_code") or "",
+    }
+
+
+def chat(messages: list[dict], max_tokens: int = 500, temperature: float = 0.1) -> str:
+    """Sarvam 105B: messages -> the assistant's text."""
+    payload = {
+        "model": "sarvam-105b",
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+        "reasoning_effort": "none",
+    }
+    with httpx.Client(timeout=CHAT_TIMEOUT) as client:
+        resp = client.post(f"{BASE}/v2/chat/completions", json=payload, headers=_headers())
+    if resp.status_code != 200:
+        _fail(resp)
+    try:
+        return resp.json()["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, ValueError) as exc:  # odd reply shape
+        raise SarvamError(resp.status_code, "bad_response", f"Unexpected chat reply: {exc}") from exc
+
+
+def speak(text: str, language_code: str = "en-IN", speaker: str = "shubh") -> bytes:
+    """Bulbul v3: text -> wav bytes."""
+    payload = {
+        "text": text,
+        "language_code": language_code,
+        "model": "bulbul:v3",
+        "speaker": speaker,
+        "output_audio_codec": "wav",
+        "pace": 1.0,
+    }
+    with httpx.Client(timeout=TIMEOUT) as client:
+        resp = client.post(f"{BASE}/text-to-speech", json=payload, headers=_headers())
+    if resp.status_code != 200:
+        _fail(resp)
+    audios = resp.json().get("audios") or []
+    if not audios:
+        raise SarvamError(resp.status_code, "bad_response", "No audio in the text-to-speech reply")
+    return base64.b64decode("".join(audios))
