@@ -43,6 +43,22 @@ EXERCISES = [
         "youtube_query": "incline dumbbell press form",
     },
     {
+        "id": "dumbbell-bench-press",
+        "name": "Dumbbell Bench Press",
+        "aliases": ["dumbbell chest press", "dumbbell bench press", "dumbbell press",
+                    "flat dumbbell press", "db press", "db chest press"],
+        "primary": ["chest"],
+        "secondary": ["triceps", "front delts"],
+        "equipment": "dumbbells + flat bench",
+        "cues": [
+            "Lie flat, dumbbells at chest level, palms facing forward",
+            "Press up until the arms are straight, wrists over the elbows",
+            "Lower slowly until the dumbbells touch the sides of the chest",
+        ],
+        "mistake": "Lowering only halfway",
+        "youtube_query": "dumbbell bench press form",
+    },
+    {
         "id": "chest-press-machine",
         "name": "Chest Press Machine",
         "aliases": ["chest press", "machine press", "chest press machine"],

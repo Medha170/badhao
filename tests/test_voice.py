@@ -136,3 +136,16 @@ def test_speak_reports_a_sarvam_failure(client, monkeypatch):
     r = client.post("/api/speak", json={"text": "hi"})
     assert r.status_code == 502
     assert "Bulbul failed" in r.json()["detail"]
+
+
+def test_hinglish_transcript_from_a_real_session():
+    """The sentence that went to the 105B fallback: a lift the library was missing."""
+    from app.seed_data import EXERCISES as SEED
+
+    exercises = [{"id": e["id"], "name": e["name"], "aliases": e.get("aliases", [])} for e in SEED]
+    sets = parse_rules("मैंने आज dumbbell chest press किए 7.5 kg के dumbbell से 3 * 12 reps.", exercises)
+    assert len(sets) == 1
+    s = sets[0]
+    assert (s["exercise_id"], s["weight_kg"], s["reps"], s["sets"]) == (
+        "dumbbell-bench-press", 7.5, 12, 3)
+    assert s["missing"] == []

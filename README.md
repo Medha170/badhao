@@ -18,7 +18,7 @@ Built for the **Sarvam Year-End Hackathon** · Hit the Gym track · solo.
   - a PR toast the moment a set beats your best
   - session summary: tonnage, sets, estimated kcal, personal bests, per-exercise breakdown
   - **exercise coach**: search a lift, muscles, 3 form cues, the commonest mistake, a video link, and *Read the cues aloud* (Bulbul v3)
-- **API**: exercise library (39 lifts), sessions, sets, summary, profile, voice parse, speak
+- **API**: exercise library (40 lifts), sessions, sets, summary, profile, voice parse, speak
 
 Not built yet: rest timer with a spoken countdown, a smart workout plan, the deploy.
 
@@ -37,7 +37,7 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs for the interactive API docs.
 
 ```bash
-pytest -q          # 22 tests, all green
+pytest -q          # 23 tests, all green
 ```
 
 Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
