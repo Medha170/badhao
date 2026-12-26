@@ -5,7 +5,9 @@ Docs:    http://127.0.0.1:8000/docs
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 import sqlite3
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -17,9 +19,9 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import db, sarvam, summary, voice
-from .schemas import ProfileIn, SessionIn, SetIn, SpeakIn
+from .schemas import ExerciseIn, ProfileIn, SessionIn, SetIn, SpeakIn
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -149,6 +151,41 @@ def list_exercises(
 def get_exercise(exercise_id: str, conn: sqlite3.Connection = Depends(get_conn)):
     """Everything the coach screen needs: cues, muscles, the video link."""
     return db.exercise_from_row(_exercise_or_404(conn, exercise_id))
+
+
+def _slugify(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return slug or "lift"
+
+
+@app.post("/api/exercises", status_code=201)
+def create_exercise(body: ExerciseIn, conn: sqlite3.Connection = Depends(get_conn)):
+    """Add a lift the library did not have. It is searchable and voice-matchable at once."""
+    name = body.name.strip()
+    slug = _slugify(name)
+    if conn.execute("SELECT 1 FROM exercises WHERE id = ?", (slug,)).fetchone():
+        raise HTTPException(status_code=409, detail=f"A lift with the id '{slug}' already exists")
+
+    cues = [c.strip() for c in body.cues if c.strip()]
+    conn.execute(
+        """INSERT INTO exercises
+           (id, name, aliases, primary_muscles, secondary_muscles, equipment,
+            cues, mistake, youtube_query, youtube_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)""",
+        (
+            slug,
+            name,
+            json.dumps([a.strip() for a in body.aliases if a.strip()]),
+            json.dumps([m.strip() for m in body.primary_muscles if m.strip()]),
+            json.dumps([m.strip() for m in body.secondary_muscles if m.strip()]),
+            body.equipment.strip(),
+            json.dumps(cues),
+            body.mistake.strip(),
+            body.youtube_query.strip() or f"{name} form",
+        ),
+    )
+    conn.commit()
+    return db.exercise_from_row(_exercise_or_404(conn, slug))
 
 
 # ------------------------------------------------------------------ sessions

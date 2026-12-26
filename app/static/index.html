@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#0f0e0c" />
   <title>Badhao — ek aur set, ek aur kilo</title>
-  <link rel="stylesheet" href="/static/styles.css?v=5" />
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
 </head>
 <body>
   <header class="topbar">
@@ -68,6 +68,27 @@
     <section id="view-coach" class="view hidden">
       <h2 id="coach-title">Exercise coach</h2>
       <input id="coach-search" type="search" placeholder="Search a lift or muscle — bench, rdl, quads" />
+      <button id="btn-add-lift" class="ghost small-btn" type="button">+ Add a lift</button>
+
+      <form id="form-lift" class="card hidden">
+        <label for="lift-name">Name</label>
+        <input id="lift-name" required maxlength="60" placeholder="e.g. Cable Chest Press" />
+
+        <label for="lift-muscles">Muscles (comma separated)</label>
+        <input id="lift-muscles" placeholder="chest, triceps" />
+
+        <label for="lift-equipment">Equipment</label>
+        <input id="lift-equipment" placeholder="cable machine" />
+
+        <label for="lift-cues">Form cues (one per line)</label>
+        <textarea id="lift-cues" rows="3" placeholder="Elbows slightly bent&#10;Pull the handles together&#10;Come back slowly"></textarea>
+
+        <label for="lift-mistake">Commonest mistake</label>
+        <input id="lift-mistake" placeholder="Swinging the body" />
+
+        <button class="primary" type="submit">Save lift</button>
+      </form>
+
       <div id="coach-list" class="list"></div>
       <div id="coach-detail" class="hidden"></div>
     </section>
@@ -90,6 +111,6 @@
 
   <footer class="stamp">Badhao v0.3.0 · UI build 26 Dec 2026</footer>
 
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

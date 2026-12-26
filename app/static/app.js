@@ -360,6 +360,36 @@
     $("coach-title").classList.remove("hidden");
   }
 
+
+  // ------------------------------------------------------------ add a lift
+  async function addLift(evt) {
+    evt.preventDefault();
+    const name = $("lift-name").value.trim();
+    if (!name) return;
+    const split = (v) => v.split(",").map((x) => x.trim()).filter(Boolean);
+    try {
+      const ex = await api("/api/exercises", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          primary_muscles: split($("lift-muscles").value),
+          equipment: $("lift-equipment").value.trim(),
+          cues: $("lift-cues").value.split("\n").map((c) => c.trim()).filter(Boolean),
+          mistake: $("lift-mistake").value.trim(),
+        }),
+      });
+      $("form-lift").classList.add("hidden");
+      $("form-lift").reset();
+      toast("Added " + ex.name);
+      await loadExercises();
+      $("coach-search").value = "";
+      await loadCoachList("");
+      await openCoach(ex.id);
+    } catch (e) {
+      toast("Could not add the lift: " + e.message);
+    }
+  }
+
   // ------------------------------------------------------------ history
   async function loadHistory() {
     try {
@@ -458,7 +488,7 @@
       box.appendChild(
         el("p", {
           class: "small",
-          text: "No set found in that. Try: “bench press 60 kg, 3 sets of 8”.",
+          text: "No set found in that. Try: “bench press 60 kg, 3 sets of 8”. If the lift is new, add it in Coach → Add a lift.",
         })
       );
       return;
@@ -551,6 +581,8 @@
     $("form-set").addEventListener("submit", addSet);
     $("btn-finish").addEventListener("click", finishSession);
     $("coach-search").addEventListener("input", (e) => loadCoachList(e.target.value));
+    $("btn-add-lift").addEventListener("click", () => $("form-lift").classList.toggle("hidden"));
+    $("form-lift").addEventListener("submit", addLift);
 
     document.querySelectorAll(".nav button").forEach((b) => {
       b.addEventListener("click", () => {

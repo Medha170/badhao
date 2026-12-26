@@ -27,3 +27,16 @@ class SpeakIn(BaseModel):
     text: str = Field(min_length=1, max_length=1500)
     language_code: str = "en-IN"
     speaker: str = "shubh"
+
+
+class ExerciseIn(BaseModel):
+    """A lift the user adds themselves — the library is not a closed list."""
+
+    name: str = Field(min_length=2, max_length=60)
+    aliases: list[str] = Field(default_factory=list)
+    primary_muscles: list[str] = Field(default_factory=list)
+    secondary_muscles: list[str] = Field(default_factory=list)
+    equipment: str = ""
+    cues: list[str] = Field(default_factory=list)
+    mistake: str = ""
+    youtube_query: str = ""

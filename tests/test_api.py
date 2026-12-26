@@ -135,3 +135,30 @@ def test_phone_ui_is_served(client):
     assert "BADHAO" in page.text
     assert client.get("/static/app.js").status_code == 200
     assert client.get("/static/styles.css").status_code == 200
+
+
+def test_a_user_can_add_a_lift_and_voice_logging_matches_it(client):
+    from app.voice import parse_rules
+
+    r = client.post("/api/exercises", json={
+        "name": "Cable Chest Press",
+        "primary_muscles": ["chest", "triceps"],
+        "equipment": "cable machine",
+        "cues": ["Sit tall", "Press forward", "Come back slowly"],
+        "mistake": "Leaning back",
+    })
+    assert r.status_code == 201
+    ex = r.json()
+    assert ex["id"] == "cable-chest-press"
+    assert ex["cues"] == ["Sit tall", "Press forward", "Come back slowly"]
+    assert ex["youtube_url"].startswith("https://www.youtube.com/results?search_query=")
+
+    assert client.post("/api/exercises", json={"name": "Cable Chest Press"}).status_code == 409
+
+    found = client.get("/api/exercises", params={"q": "cable chest"}).json()
+    assert [e["id"] for e in found["exercises"]] == ["cable-chest-press"]
+
+    library = client.get("/api/exercises").json()["exercises"]
+    sets = parse_rules("aaj cable chest press 20 kg 3 sets of 12", library)
+    assert sets[0]["exercise_id"] == "cable-chest-press"
+    assert (sets[0]["weight_kg"], sets[0]["reps"], sets[0]["sets"]) == (20.0, 12, 3)
