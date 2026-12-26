@@ -16,12 +16,13 @@ Built for the **Sarvam Year-End Hackathon** · Hit the Gym track · solo.
   - **Voice logging**: tap *Speak your set*, say "aaj bench press 60 kg, 3 sets of 8", check what it heard, tap **Add** — it writes all 3 sets. Saaras v4 transcribes, a rules parser turns the sentence into sets (Sarvam 105B is the fallback when the rules find no lift)
   - manual logging: pick a lift, weight × reps, delete a set, tonnage adds up live
   - a PR toast the moment a set beats your best
+  - **rest timer**: starts after every set (90 s by default, from the profile), −15s / +15s / Skip, and Bulbul says "10 seconds" and "Rest over. Ek aur set." 
   - session summary: tonnage, sets, estimated kcal, personal bests, per-exercise breakdown
   - **exercise coach**: search a lift, muscles, 3 form cues, the commonest mistake, a video link, and *Read the cues aloud* (Bulbul v3)
 - **Open library**: 40 seeded lifts, and you can add your own from Coach → *Add a lift* (name, muscles, cues); a new lift is in the dropdown and matched by voice straight away
 - **API**: exercise library, sessions, sets, summary, profile, voice parse, speak
 
-Not built yet: rest timer with a spoken countdown, a smart workout plan, the deploy.
+Not built yet: a smart workout plan, the deploy.
 
 ## Stack
 
@@ -38,7 +39,7 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs for the interactive API docs.
 
 ```bash
-pytest -q          # 24 tests, all green
+pytest -q          # 25 tests, all green
 ```
 
 Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
@@ -108,6 +109,6 @@ profile(key, value)          -- body_weight_kg, rest_seconds
 - [x] Phone UI: today's workout, exercise coach, summary
 - [x] Voice logging: Saaras v4 → parsed set → confirm with one tap
 - [x] Exercise coach: 3 cues read aloud by Bulbul v3
-- [ ] Rest timer with a spoken countdown
+- [x] Rest timer with a spoken countdown
 - [ ] Smart workout plan from the user's inputs
 - [ ] Deploy + README + demo video

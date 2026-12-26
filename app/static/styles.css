@@ -233,3 +233,9 @@ button.ghost {
 .voice-row:first-of-type { border-top: none; }
 .add-btn { background: var(--accent); color: #16130a; font-weight: 800; padding: 8px 14px; flex: 0 0 auto; }
 .small-btn { width: auto; padding: 8px 12px; font-size: 13px; }
+
+/* ---------------------------------------------------------------- rest timer */
+.rest-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-color: var(--accent); }
+.rest-time { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.rest-actions { display: flex; gap: 6px; }
+.chip-btn { background: #26221b; color: var(--text); border: 1px solid var(--line); padding: 9px 12px; font-size: 13px; font-weight: 700; }

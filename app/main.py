@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from . import db, sarvam, summary, voice
 from .schemas import ExerciseIn, ProfileIn, SessionIn, SetIn, SpeakIn
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -348,13 +348,27 @@ async def voice_parse(
     }
 
 
+_SPEECH_CACHE: dict[str, bytes] = {}
+_SPEECH_CACHE_MAX = 64
+
+
 @app.post("/api/speak")
 def speak(body: SpeakIn):
-    """Bulbul v3: text -> wav audio (the coach reads the form cues out loud)."""
+    """Bulbul v3: text -> wav audio (the coach reads the cues, the timer counts down).
+
+    Short repeated phrases ("10 seconds", "Rest over") are cached, so the rest
+    timer does not pay Bulbul for the same line every set.
+    """
+    key = f"{body.language_code}|{body.speaker}|{body.text}"
+    if key in _SPEECH_CACHE:
+        return Response(content=_SPEECH_CACHE[key], media_type="audio/wav")
     try:
         wav = sarvam.speak(body.text, body.language_code, body.speaker)
     except sarvam.SarvamError as e:
         raise HTTPException(
             status_code=502, detail=f"Bulbul failed ({e.status} {e.code}): {e.message}"
         )
+    if len(_SPEECH_CACHE) >= _SPEECH_CACHE_MAX:
+        _SPEECH_CACHE.clear()
+    _SPEECH_CACHE[key] = wav
     return Response(content=wav, media_type="audio/wav")

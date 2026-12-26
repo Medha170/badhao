@@ -3,7 +3,7 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const state = { sessionId: null, exercises: [] };
+  const state = { sessionId: null, exercises: [], restSeconds: 90 };
 
   // ------------------------------------------------------------ helpers
   async function api(path, options = {}) {
@@ -163,6 +163,7 @@
         res.is_pr
       );
       await renderSession();
+      startRest(state.restSeconds);
     } catch (e) {
       toast("Could not add the set: " + e.message);
     }
@@ -180,6 +181,7 @@
   async function finishSession() {
     try {
       const s = await api(`/api/sessions/${state.sessionId}/finish`, { method: "POST" });
+      stopRest(false);
       localStorage.removeItem("badhao_session");
       state.sessionId = null;
       $("today-active").classList.add("hidden");
@@ -534,32 +536,93 @@
       $("voice-result").classList.add("hidden");
       toast(`Added ${s.sets} × ${s.exercise_name}`);
       await renderSession();
+      startRest(state.restSeconds);
     } catch (e) {
       toast("Could not add: " + e.message);
     }
   }
 
   // ------------------------------------------------------------ speak
+  const speechCache = new Map();
+
+  function speechUrl(text, language_code = "hi-IN") {
+    const key = language_code + "|" + text;
+    if (!speechCache.has(key)) {
+      speechCache.set(
+        key,
+        (async () => {
+          const res = await fetch("/api/speak", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text, language_code }),
+          });
+          if (!res.ok) {
+            let body = {};
+            try {
+              body = await res.json();
+            } catch (_) {}
+            throw new Error(body.detail || `speak failed (${res.status})`);
+          }
+          return URL.createObjectURL(await res.blob());
+        })()
+      );
+    }
+    return speechCache.get(key);
+  }
+
+  async function sayClip(text, language_code = "hi-IN") {
+    try {
+      const url = await speechUrl(text, language_code);
+      await new Audio(url).play();
+    } catch (_) {
+      /* a spoken cue is a bonus — never let it break the timer */
+    }
+  }
+
   async function speakText(text) {
     toast("Speaking…");
     try {
-      const res = await fetch("/api/speak", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, language_code: "en-IN" }),
-      });
-      if (!res.ok) {
-        let body = {};
-        try {
-          body = await res.json();
-        } catch (_) {}
-        throw new Error(body.detail || `speak failed (${res.status})`);
-      }
-      const url = URL.createObjectURL(await res.blob());
-      new Audio(url).play();
+      const url = await speechUrl(text, "en-IN");
+      await new Audio(url).play();
     } catch (e) {
       toast("Could not speak: " + e.message);
     }
+  }
+
+  // ------------------------------------------------------------ rest timer
+  const rest = { remaining: 0, id: null };
+
+  function renderRest() {
+    const left = Math.max(rest.remaining, 0);
+    $("rest-time").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  }
+
+  function stopRest(announce) {
+    if (rest.id) clearInterval(rest.id);
+    rest.id = null;
+    rest.remaining = 0;
+    $("rest-card").classList.add("hidden");
+    if (announce) toast("Rest over — ek aur set");
+  }
+
+  function startRest(seconds) {
+    stopRest(false);
+    rest.remaining = Math.max(5, Math.round(seconds || 90));
+    $("rest-card").classList.remove("hidden");
+    renderRest();
+    // warm the clips now so the 10-second call and the finish line play on time
+    speechUrl("10 seconds").catch(() => {});
+    speechUrl("Rest over. Ek aur set.").catch(() => {});
+    rest.id = setInterval(() => {
+      rest.remaining -= 1;
+      if (rest.remaining === 10) sayClip("10 seconds");
+      if (rest.remaining <= 0) {
+        sayClip("Rest over. Ek aur set.");
+        stopRest(true);
+        return;
+      }
+      renderRest();
+    }, 1000);
   }
 
   // ------------------------------------------------------------ boot
@@ -568,6 +631,13 @@
       await loadExercises();
     } catch (e) {
       toast("Could not load exercises: " + e.message);
+    }
+
+    try {
+      const p = await api("/api/profile");
+      state.restSeconds = p.rest_seconds || 90;
+    } catch (_) {
+      state.restSeconds = 90;
     }
 
     const saved = localStorage.getItem("badhao_session");
@@ -585,6 +655,15 @@
     $("btn-voice").addEventListener("click", toggleVoice);
     $("form-set").addEventListener("submit", addSet);
     $("btn-finish").addEventListener("click", finishSession);
+    $("rest-minus").addEventListener("click", () => {
+      rest.remaining = Math.max(5, rest.remaining - 15);
+      renderRest();
+    });
+    $("rest-plus").addEventListener("click", () => {
+      rest.remaining += 15;
+      renderRest();
+    });
+    $("rest-skip").addEventListener("click", () => stopRest(false));
     $("coach-search").addEventListener("input", (e) => loadCoachList(e.target.value));
     $("btn-add-lift").addEventListener("click", () => $("form-lift").classList.toggle("hidden"));
     $("form-lift").addEventListener("submit", addLift);

@@ -149,3 +149,15 @@ def test_hinglish_transcript_from_a_real_session():
     assert (s["exercise_id"], s["weight_kg"], s["reps"], s["sets"]) == (
         "dumbbell-bench-press", 7.5, 12, 3)
     assert s["missing"] == []
+
+
+def test_speak_is_cached_for_repeated_phrases(client, monkeypatch):
+    from app import sarvam
+
+    calls = []
+    monkeypatch.setattr(sarvam, "speak", lambda *a, **k: (calls.append(1), b"RIFFwav")[1])
+    r1 = client.post("/api/speak", json={"text": "Rest over. Ek aur set."})
+    r2 = client.post("/api/speak", json={"text": "Rest over. Ek aur set."})
+    assert r1.status_code == r2.status_code == 200
+    assert r1.content == r2.content == b"RIFFwav"
+    assert len(calls) == 1  # Bulbul was paid for the line once, not twice
