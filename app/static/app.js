@@ -482,7 +482,12 @@
     box.classList.remove("hidden");
     box.replaceChildren();
     box.appendChild(
-      el("p", { class: "muted small", text: `Heard: “${res.transcript || "(nothing)"}”` })
+      el("p", {
+        class: "muted small",
+        text:
+          `Heard: “${res.transcript || "(nothing)"}”` +
+          (res.parser === "llm" ? "  · matched by Sarvam 105B" : ""),
+      })
     );
     if (!res.sets || res.sets.length === 0) {
       box.appendChild(
