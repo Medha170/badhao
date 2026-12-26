@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class SessionIn(BaseModel):
@@ -11,11 +11,20 @@ class SessionIn(BaseModel):
 
 
 class SetIn(BaseModel):
+    """A set is either reps (weight x reps) or a hold (duration_seconds)."""
+
     exercise_id: str
-    weight_kg: float = Field(ge=0, le=1000, description="weight on the bar / machine, in kg")
-    reps: int = Field(ge=1, le=500)
+    weight_kg: float = Field(default=0, ge=0, le=1000, description="weight on the bar / machine, in kg")
+    reps: int | None = Field(default=None, ge=1, le=500)
+    duration_seconds: int | None = Field(default=None, ge=1, le=7200)
     rir: int | None = Field(default=None, ge=0, le=10, description="reps left in the tank")
     source: Literal["manual", "voice"] = "manual"
+
+    @model_validator(mode="after")
+    def _reps_or_duration(self):
+        if (self.reps is None) == (self.duration_seconds is None):
+            raise ValueError("send exactly one of reps or duration_seconds")
+        return self
 
 
 class ProfileIn(BaseModel):
@@ -33,6 +42,7 @@ class ExerciseIn(BaseModel):
     """A lift the user adds themselves — the library is not a closed list."""
 
     name: str = Field(min_length=2, max_length=60)
+    measure: Literal["reps", "duration"] = "reps"
     aliases: list[str] = Field(default_factory=list)
     primary_muscles: list[str] = Field(default_factory=list)
     secondary_muscles: list[str] = Field(default_factory=list)

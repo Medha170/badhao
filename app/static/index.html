@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#0f0e0c" />
   <title>Badhao — ek aur set, ek aur kilo</title>
-  <link rel="stylesheet" href="/static/styles.css?v=7" />
+  <link rel="stylesheet" href="/static/styles.css?v=8" />
 </head>
 <body>
   <header class="topbar">
@@ -42,11 +42,15 @@
           <div class="grid2">
             <div>
               <label for="set-weight">Weight (kg)</label>
-              <input id="set-weight" type="number" inputmode="decimal" step="0.5" min="0" value="20" required />
+              <input id="set-weight" type="number" inputmode="decimal" step="0.5" min="0" value="20" />
             </div>
-            <div>
+            <div id="field-reps">
               <label for="set-reps">Reps</label>
-              <input id="set-reps" type="number" inputmode="numeric" min="1" max="500" value="8" required />
+              <input id="set-reps" type="number" inputmode="numeric" min="1" max="500" value="8" />
+            </div>
+            <div id="field-seconds" class="hidden">
+              <label for="set-seconds">Seconds</label>
+              <input id="set-seconds" type="number" inputmode="numeric" min="1" max="7200" value="60" />
             </div>
           </div>
 
@@ -70,6 +74,7 @@
         <div class="totals card">
           <div><span class="muted small">Sets</span><strong id="total-sets">0</strong></div>
           <div><span class="muted small">Tonnage</span><strong id="total-tonnage">0 kg</strong></div>
+          <div id="total-time-wrap" class="hidden"><span class="muted small">Hold</span><strong id="total-time">0 s</strong></div>
         </div>
 
         <button id="btn-finish" class="ghost">Finish session</button>
@@ -121,8 +126,8 @@
     <button data-view="history">History</button>
   </nav>
 
-  <footer class="stamp">Badhao v0.5.0 · UI build 26 Dec 2026</footer>
+  <footer class="stamp">Badhao v0.6.0 · UI build 27 Dec 2026</footer>
 
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>

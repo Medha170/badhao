@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from . import db, sarvam, summary, voice
 from .schemas import ExerciseIn, ProfileIn, SessionIn, SetIn, SpeakIn
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -94,6 +94,7 @@ def _set_dict(row: sqlite3.Row) -> dict:
         "exercise_name": row["exercise_name"],
         "weight_kg": row["weight_kg"],
         "reps": row["reps"],
+        "duration_seconds": row["duration_seconds"],
         "rir": row["rir"],
         "source": row["source"],
         "logged_at": row["logged_at"],
@@ -142,6 +143,7 @@ def list_exercises(
                 "name": ex["name"],
                 "primary_muscles": ex["primary_muscles"],
                 "equipment": ex["equipment"],
+                "measure": ex["measure"],
             }
         )
     return {"count": len(out), "exercises": out}
@@ -170,8 +172,8 @@ def create_exercise(body: ExerciseIn, conn: sqlite3.Connection = Depends(get_con
     conn.execute(
         """INSERT INTO exercises
            (id, name, aliases, primary_muscles, secondary_muscles, equipment,
-            cues, mistake, youtube_query, youtube_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)""",
+            cues, mistake, youtube_query, youtube_id, measure)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)""",
         (
             slug,
             name,
@@ -182,6 +184,7 @@ def create_exercise(body: ExerciseIn, conn: sqlite3.Connection = Depends(get_con
             json.dumps(cues),
             body.mistake.strip(),
             body.youtube_query.strip() or f"{name} form",
+            body.measure,
         ),
     )
     conn.commit()
@@ -243,9 +246,11 @@ def add_set(session_id: int, body: SetIn, conn: sqlite3.Connection = Depends(get
     _exercise_or_404(conn, body.exercise_id)
     logged_at = now_iso()
     cur = conn.execute(
-        """INSERT INTO sets (session_id, exercise_id, weight_kg, reps, rir, source, logged_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        (session_id, body.exercise_id, body.weight_kg, body.reps, body.rir, body.source, logged_at),
+        """INSERT INTO sets
+           (session_id, exercise_id, weight_kg, reps, duration_seconds, rir, source, logged_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (session_id, body.exercise_id, body.weight_kg, body.reps, body.duration_seconds,
+         body.rir, body.source, logged_at),
     )
     conn.commit()
     row = conn.execute(

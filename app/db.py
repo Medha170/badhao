@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS exercises (
     cues              TEXT NOT NULL DEFAULT '[]',
     mistake           TEXT NOT NULL DEFAULT '',
     youtube_query     TEXT NOT NULL DEFAULT '',
-    youtube_id        TEXT
+    youtube_id        TEXT,
+    measure           TEXT NOT NULL DEFAULT 'reps'   -- 'reps' or 'duration' (plank, holds)
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -30,14 +31,15 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 CREATE TABLE IF NOT EXISTS sets (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id  INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-    exercise_id TEXT    NOT NULL REFERENCES exercises(id),
-    weight_kg   REAL    NOT NULL,
-    reps        INTEGER NOT NULL,
-    rir         INTEGER,
-    source      TEXT    NOT NULL DEFAULT 'manual',
-    logged_at   TEXT    NOT NULL
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id       INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    exercise_id      TEXT    NOT NULL REFERENCES exercises(id),
+    weight_kg        REAL    NOT NULL DEFAULT 0,
+    reps             INTEGER,          -- NULL for a timed set (plank, wall sit)
+    duration_seconds INTEGER,          -- NULL for a rep set
+    rir              INTEGER,
+    source           TEXT    NOT NULL DEFAULT 'manual',
+    logged_at        TEXT    NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_sets_session  ON sets(session_id);
@@ -66,8 +68,47 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     return conn
 
 
+def _columns(conn: sqlite3.Connection, table: str) -> dict:
+    return {r["name"]: r for r in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Bring a database created by v1 up to the timed-set schema."""
+    if "measure" not in _columns(conn, "exercises"):
+        conn.execute("ALTER TABLE exercises ADD COLUMN measure TEXT NOT NULL DEFAULT 'reps'")
+
+    set_cols = _columns(conn, "sets")
+    if "duration_seconds" not in set_cols or set_cols["reps"]["notnull"] == 1:
+        # rebuild sets so reps can be NULL for a timed set
+        conn.executescript(
+            """
+            CREATE TABLE sets_new (
+                id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id       INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                exercise_id      TEXT    NOT NULL REFERENCES exercises(id),
+                weight_kg        REAL    NOT NULL DEFAULT 0,
+                reps             INTEGER,
+                duration_seconds INTEGER,
+                rir              INTEGER,
+                source           TEXT    NOT NULL DEFAULT 'manual',
+                logged_at        TEXT    NOT NULL
+            );
+            INSERT INTO sets_new (id, session_id, exercise_id, weight_kg, reps, duration_seconds,
+                                  rir, source, logged_at)
+                SELECT id, session_id, exercise_id, weight_kg, reps, NULL, rir, source, logged_at
+                FROM sets;
+            DROP TABLE sets;
+            ALTER TABLE sets_new RENAME TO sets;
+            CREATE INDEX IF NOT EXISTS idx_sets_session  ON sets(session_id);
+            CREATE INDEX IF NOT EXISTS idx_sets_exercise ON sets(exercise_id);
+            """
+        )
+    conn.commit()
+
+
 def init_db(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    _migrate(conn)
     seed_exercises(conn)
     conn.executemany(
         "INSERT OR IGNORE INTO profile(key, value) VALUES (?, ?)",
@@ -91,15 +132,21 @@ def seed_exercises(conn: sqlite3.Connection) -> int:
             e.get("mistake", ""),
             e.get("youtube_query", ""),
             e.get("youtube_id"),
+            e.get("measure", "reps"),
         )
         for e in EXERCISES
     ]
     conn.executemany(
         """INSERT OR IGNORE INTO exercises
            (id, name, aliases, primary_muscles, secondary_muscles, equipment,
-            cues, mistake, youtube_query, youtube_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            cues, mistake, youtube_query, youtube_id, measure)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         rows,
+    )
+    # lifts that became timed after a row already existed (plank, wall sit ...)
+    conn.executemany(
+        "UPDATE exercises SET measure = ? WHERE id = ? AND measure != ?",
+        [(e.get("measure", "reps"), e["id"], e.get("measure", "reps")) for e in EXERCISES],
     )
     conn.commit()
     return len(rows)
@@ -124,6 +171,7 @@ def exercise_from_row(row: sqlite3.Row) -> dict:
         "equipment": row["equipment"],
         "cues": json.loads(row["cues"]),
         "mistake": row["mistake"],
+        "measure": row["measure"],
         "youtube_url": youtube_url(row["youtube_query"], row["youtube_id"]),
     }
 

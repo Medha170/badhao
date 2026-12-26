@@ -15,6 +15,7 @@ At the end of a session it adds up what you did: total weight lifted, personal b
 - **Phone UI** (served at `/`): Today, Coach and History tabs
   - **Voice logging**: tap *Speak your set*, say "aaj bench press 60 kg, 3 sets of 8", check what it heard, tap **Add** — it writes all 3 sets. Saaras v4 transcribes, a rules parser turns the sentence into sets (Sarvam 105B is the fallback when the rules find no lift)
   - manual logging: pick a lift, weight × reps, delete a set, tonnage adds up live
+  - **timed lifts**: plank, side plank, wall sit and hollow hold are logged in seconds ("plank 60 seconds" by voice too); the summary adds hold time and a timed PR is your longest hold
   - a PR toast the moment a set beats your best
   - **rest timer**: starts after every set (90 s by default, from the profile), −15s / +15s / Skip, and Bulbul counts 10, 9, 8 … in English, then says "Rest over. Ek aur set." 
   - session summary: tonnage, sets, estimated kcal, personal bests, per-exercise breakdown
@@ -39,7 +40,7 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs for the interactive API docs.
 
 ```bash
-pytest -q          # 26 tests, all green
+pytest -q          # 32 tests, all green
 ```
 
 Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
@@ -96,18 +97,19 @@ curl -s -X POST localhost:8000/api/sessions/$SID/finish
 
 ```
 exercise(id, name, aliases[], primary_muscles[], secondary_muscles[], equipment,
-         cues[3], mistake, youtube_query, youtube_id)
+         cues[3], mistake, youtube_query, youtube_id, measure)   -- measure: reps | duration
 
 session(id, started_at, ended_at, note)
 
-set(id, session_id, exercise_id, weight_kg, reps, rir, source, logged_at)
+set(id, session_id, exercise_id, weight_kg, reps, duration_seconds, rir, source, logged_at)
+   -- a set is either reps (weight × reps) or duration_seconds (plank, wall sit)
 
 profile(key, value)          -- body_weight_kg, rest_seconds
 ```
 
 ## How the summary is counted
 
-- **Tonnage** = Σ weight_kg × reps
+- **Tonnage** = Σ weight_kg × reps (rep sets only; a hold adds to **hold time** instead)
 - **PR** = this session's best weight for a lift beats the best weight logged for it in any earlier session
 - **Estimated kcal** = MET (5.0 for resistance training) × body weight in kg × hours. It is an estimate from a standard formula, and the API says so (`kcal_is_estimate: true`) — it is not measured
 
@@ -125,4 +127,5 @@ profile(key, value)          -- body_weight_kg, rest_seconds
 - [x] Exercise coach: 3 cues read aloud by Bulbul v3
 - [x] Rest timer with a spoken countdown
 - [ ] Smart workout plan from the user's inputs
+- [ ] Login / signup
 - [ ] Deploy + README + demo video

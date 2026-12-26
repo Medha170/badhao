@@ -162,3 +162,57 @@ def test_a_user_can_add_a_lift_and_voice_logging_matches_it(client):
     sets = parse_rules("aaj cable chest press 20 kg 3 sets of 12", library)
     assert sets[0]["exercise_id"] == "cable-chest-press"
     assert (sets[0]["weight_kg"], sets[0]["reps"], sets[0]["sets"]) == (20.0, 12, 3)
+
+
+def test_a_timed_set_is_logged_in_seconds_and_not_counted_as_tonnage(client):
+    sid = client.post("/api/sessions", json={}).json()["id"]
+
+    r = client.post(f"/api/sessions/{sid}/sets",
+                    json={"exercise_id": "plank", "duration_seconds": 60})
+    assert r.status_code == 201
+    logged = r.json()["set"]
+    assert logged["duration_seconds"] == 60
+    assert logged["reps"] is None
+    assert logged["weight_kg"] == 0
+
+    client.post(f"/api/sessions/{sid}/sets",
+                json={"exercise_id": "plank", "duration_seconds": 45})
+    client.post(f"/api/sessions/{sid}/sets",
+                json={"exercise_id": "barbell-bench-press", "weight_kg": 50, "reps": 10})
+
+    s = client.post(f"/api/sessions/{sid}/finish").json()
+    assert s["sets"] == 3
+    assert s["time_seconds"] == 105
+    assert s["tonnage_kg"] == 500.0  # only the rep set counts
+    plank = next(e for e in s["per_exercise"] if e["exercise_id"] == "plank")
+    assert plank["time_seconds"] == 105
+    assert plank["best_duration_seconds"] == 60
+
+
+def test_a_longer_hold_is_a_timed_pr(client):
+    s1 = client.post("/api/sessions", json={}).json()["id"]
+    client.post(f"/api/sessions/{s1}/sets", json={"exercise_id": "plank", "duration_seconds": 60})
+    client.post(f"/api/sessions/{s1}/finish")
+
+    s2 = client.post("/api/sessions", json={}).json()["id"]
+    client.post(f"/api/sessions/{s2}/sets", json={"exercise_id": "plank", "duration_seconds": 90})
+    s = client.post(f"/api/sessions/{s2}/finish").json()
+    assert s["prs"][0]["exercise_id"] == "plank"
+    assert s["prs"][0]["duration_seconds"] == 90
+    assert s["prs"][0]["previous_best_seconds"] == 60
+
+
+def test_a_set_needs_reps_or_duration_but_not_both(client):
+    sid = client.post("/api/sessions", json={}).json()["id"]
+    neither = client.post(f"/api/sessions/{sid}/sets", json={"exercise_id": "plank"})
+    assert neither.status_code == 422
+    both = client.post(f"/api/sessions/{sid}/sets",
+                       json={"exercise_id": "plank", "reps": 10, "duration_seconds": 60})
+    assert both.status_code == 422
+
+
+def test_library_says_which_lifts_are_timed(client):
+    all_ex = client.get("/api/exercises").json()["exercises"]
+    timed = {e["id"] for e in all_ex if e["measure"] == "duration"}
+    assert {"plank", "side-plank", "wall-sit", "hollow-hold"} <= timed
+    assert next(e for e in all_ex if e["id"] == "barbell-bench-press")["measure"] == "reps"

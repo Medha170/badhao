@@ -53,6 +53,19 @@
   const dateOf = (iso) =>
     new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" }) + " · " + timeOf(iso);
 
+  function clock(seconds) {
+    const s = Math.max(0, Math.round(seconds));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  // the form asks for reps or seconds depending on the lift ("plank" is a hold)
+  function syncMeasureField() {
+    const ex = state.exercises.find((e) => e.id === $("set-exercise").value);
+    const timed = ex && ex.measure === "duration";
+    $("field-reps").classList.toggle("hidden", !!timed);
+    $("field-seconds").classList.toggle("hidden", !timed);
+  }
+
   function show(view) {
     $("toast").classList.add("hidden");
     document.querySelectorAll(".view").forEach((v) => v.classList.add("hidden"));
@@ -70,6 +83,7 @@
     $("set-exercise").replaceChildren(
       ...state.exercises.map((ex) => el("option", { value: ex.id, text: ex.name }))
     );
+    syncMeasureField();
   }
 
   // ------------------------------------------------------------ session
@@ -121,8 +135,8 @@
         group.appendChild(
           el("div", { class: "set-row" }, [
             el("span", { class: "set-main" }, [
-              el("span", { class: "kg", text: `${fmt(set.weight_kg)} kg` }),
-              el("span", { text: `  ×  ${set.reps} reps` }),
+              el("span", { class: "kg", text: set.duration_seconds != null ? `${set.duration_seconds} s` : `${fmt(set.weight_kg)} kg` }),
+              el("span", { text: set.duration_seconds != null ? "  hold" : `  ×  ${set.reps} reps` }),
             ]),
             el("button", {
               class: "del",
@@ -136,32 +150,37 @@
       list.appendChild(group);
     }
 
-    const tonnage = s.sets.reduce((sum, x) => sum + x.weight_kg * x.reps, 0);
+    const tonnage = s.sets.reduce((sum, x) => sum + (x.reps ? x.weight_kg * x.reps : 0), 0);
+    const held = s.sets.reduce((sum, x) => sum + (x.duration_seconds || 0), 0);
     $("total-sets").textContent = String(s.sets.length);
     $("total-tonnage").textContent = `${fmt(tonnage)} kg`;
+    $("total-time-wrap").classList.toggle("hidden", held === 0);
+    $("total-time").textContent = `${held} s`;
   }
 
   async function addSet(evt) {
     evt.preventDefault();
     if (!state.sessionId) return;
     const exercise_id = $("set-exercise").value;
-    const weight_kg = Number($("set-weight").value);
+    const weight_kg = Number($("set-weight").value) || 0;
+    const ex = state.exercises.find((e) => e.id === exercise_id);
+    const timed = ex && ex.measure === "duration";
     const reps = Number($("set-reps").value);
-    if (!exercise_id || !(weight_kg >= 0) || !(reps >= 1)) {
-      toast("Check the weight and reps");
+    const seconds = Number($("set-seconds").value);
+    if (!exercise_id || !(weight_kg >= 0) || (timed ? !(seconds >= 1) : !(reps >= 1))) {
+      toast(timed ? "Check the seconds" : "Check the weight and reps");
       return;
     }
+    const body = timed
+      ? { exercise_id, weight_kg, duration_seconds: seconds, source: "manual" }
+      : { exercise_id, weight_kg, reps, source: "manual" };
+    const label = timed ? `${seconds} s hold` : `${fmt(weight_kg)} kg × ${reps}`;
     try {
       const res = await api(`/api/sessions/${state.sessionId}/sets`, {
         method: "POST",
-        body: JSON.stringify({ exercise_id, weight_kg, reps, source: "manual" }),
+        body: JSON.stringify(body),
       });
-      toast(
-        res.is_pr
-          ? `PR! ${fmt(weight_kg)} kg × ${reps}`
-          : `Set added · ${fmt(weight_kg)} kg × ${reps}`,
-        res.is_pr
-      );
+      toast(res.is_pr ? `PR! ${label}` : `Set added · ${label}`, res.is_pr);
       await renderSession();
       startRest(state.restSeconds);
     } catch (e) {
@@ -206,13 +225,13 @@
     view.replaceChildren();
 
     view.appendChild(el("h2", { text: "Session done" }));
-    view.appendChild(
-      el("div", { class: "stats" }, [
-        stat("Tonnage", `${fmt(s.tonnage_kg)} kg`),
-        stat("Sets", String(s.sets)),
-        stat("Est. kcal", `≈ ${s.est_kcal}`),
-      ])
-    );
+    const statCells = [
+      stat("Tonnage", `${fmt(s.tonnage_kg)} kg`),
+      stat("Sets", String(s.sets)),
+      stat("Est. kcal", `≈ ${s.est_kcal}`),
+    ];
+    if (s.time_seconds) statCells.push(stat("Hold time", clock(s.time_seconds)));
+    view.appendChild(el("div", { class: "stats" }, statCells));
     view.appendChild(
       el("p", {
         class: "muted small",
@@ -227,28 +246,30 @@
       );
     } else {
       for (const pr of s.prs) {
+        let text;
+        if (pr.duration_seconds != null) {
+          text = pr.previous_best_seconds == null
+            ? `${pr.duration_seconds} s · first time`
+            : `${pr.duration_seconds} s (was ${pr.previous_best_seconds} s)`;
+        } else {
+          text = pr.previous_best_kg === null
+            ? `${fmt(pr.weight_kg)} kg · first time`
+            : `${fmt(pr.weight_kg)} kg (was ${fmt(pr.previous_best_kg)})`;
+        }
         view.appendChild(
-          el("div", { class: "pr" }, [
-            el("span", { text: pr.name }),
-            el("span", {
-              class: "new",
-              text:
-                pr.previous_best_kg === null
-                  ? `${fmt(pr.weight_kg)} kg · first time`
-                  : `${fmt(pr.weight_kg)} kg (was ${fmt(pr.previous_best_kg)})`,
-            }),
-          ])
+          el("div", { class: "pr" }, [el("span", { text: pr.name }), el("span", { class: "new", text })])
         );
       }
     }
 
     view.appendChild(el("h3", { text: "By exercise" }));
     for (const ex of s.per_exercise) {
+      const n = `${ex.sets} set${ex.sets > 1 ? "s" : ""}`;
+      const detail = ex.time_seconds
+        ? `${n} · ${ex.time_seconds} s hold`
+        : `${n} · ${fmt(ex.tonnage_kg)} kg`;
       view.appendChild(
-        el("div", { class: "pr" }, [
-          el("span", { text: ex.name }),
-          el("span", { class: "muted", text: `${ex.sets} sets · ${fmt(ex.tonnage_kg)} kg` }),
-        ])
+        el("div", { class: "pr" }, [el("span", { text: ex.name }), el("span", { class: "muted", text: detail })])
       );
     }
 
@@ -501,8 +522,11 @@
       return;
     }
     for (const s of res.sets) {
+      const main = s.duration_seconds != null
+        ? `${s.duration_seconds} s hold`
+        : `${fmt(s.weight_kg)} kg × ${s.reps} reps`;
       const note =
-        `${fmt(s.weight_kg)} kg × ${s.reps} reps · ${s.sets} set${s.sets > 1 ? "s" : ""}` +
+        `${main} · ${s.sets} set${s.sets > 1 ? "s" : ""}` +
         (s.missing && s.missing.length ? ` · check ${s.missing.join(", ")}` : "");
       box.appendChild(
         el("div", { class: "voice-row" }, [
@@ -523,14 +547,16 @@
   async function addVoiceSets(s) {
     try {
       for (let i = 0; i < s.sets; i++) {
+        const body = {
+          exercise_id: s.exercise_id,
+          weight_kg: s.weight_kg,
+          source: "voice",
+        };
+        if (s.duration_seconds != null) body.duration_seconds = s.duration_seconds;
+        else body.reps = s.reps;
         await api(`/api/sessions/${state.sessionId}/sets`, {
           method: "POST",
-          body: JSON.stringify({
-            exercise_id: s.exercise_id,
-            weight_kg: s.weight_kg,
-            reps: s.reps,
-            source: "voice",
-          }),
+          body: JSON.stringify(body),
         });
       }
       $("voice-result").classList.add("hidden");
@@ -655,6 +681,7 @@
     $("btn-start").addEventListener("click", startSession);
     $("btn-voice").addEventListener("click", toggleVoice);
     $("form-set").addEventListener("submit", addSet);
+    $("set-exercise").addEventListener("change", syncMeasureField);
     $("btn-finish").addEventListener("click", finishSession);
     $("rest-minus").addEventListener("click", () => {
       rest.remaining = Math.max(5, rest.remaining - 15);

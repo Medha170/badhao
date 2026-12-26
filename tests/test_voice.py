@@ -88,6 +88,7 @@ def test_voice_parse_returns_sets_to_confirm(client, monkeypatch):
         "exercise_name": "Barbell Bench Press",
         "weight_kg": 60.0,
         "reps": 8,
+        "duration_seconds": None,
         "sets": 3,
         "missing": [],
     }]
@@ -174,3 +175,18 @@ def test_plural_lift_names_match_the_same_lift():
         "lat-pulldown", 45.0, 10, 3)
     assert parse_rules("bench presses 60 kg 3 sets of 8", exercises)[0]["exercise_id"] == "barbell-bench-press"
     assert parse_rules("squats 80 kg 5x5", exercises)[0]["exercise_id"] == "barbell-back-squat"
+
+
+def test_timed_holds_are_read_in_seconds_and_minutes():
+    from app.seed_data import EXERCISES as SEED
+
+    exercises = [{"id": e["id"], "name": e["name"], "aliases": e.get("aliases", []),
+                  "measure": e.get("measure", "reps")} for e in SEED]
+    plank = parse_rules("aaj plank 60 seconds", exercises)[0]
+    assert (plank["exercise_id"], plank["duration_seconds"], plank["reps"], plank["sets"]) == (
+        "plank", 60, None, 1)
+    wall = parse_rules("wall sit 2 minutes", exercises)[0]
+    assert (wall["exercise_id"], wall["duration_seconds"]) == ("wall-sit", 120)
+    bare = parse_rules("hollow hold 30", exercises)[0]
+    assert bare["duration_seconds"] == 30  # a bare number on a timed lift is seconds
+    assert parse_rules("plank 3 sets of 45 seconds", exercises)[0]["sets"] == 3

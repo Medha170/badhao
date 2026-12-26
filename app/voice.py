@@ -61,14 +61,24 @@ def find_exercises(text_norm: str, exercises: list[dict]) -> list[tuple[int, int
     return chosen
 
 
-def read_numbers(segment: str) -> tuple[float | None, int | None, int | None]:
-    """(weight_kg, sets, reps) from one exercise's piece of the sentence."""
-    weight = sets = reps = None
+def read_numbers(segment: str):
+    """(weight_kg, sets, reps, duration_seconds) from one exercise's piece of the sentence."""
+    weight = sets = reps = duration = None
     seg = " " + segment + " "
 
     m = re.search(r"(\d+(?:\.\d+)?)\s*kg\b", seg)
     if m:
         weight = float(m.group(1))
+        seg = seg.replace(m.group(0), " ")
+
+    # a hold: "plank 60 seconds", "wall sit 2 minutes"
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:minutes?|mins?)\b", seg)
+    if m:
+        duration = int(round(float(m.group(1)) * 60))
+        seg = seg.replace(m.group(0), " ")
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(?:seconds?|secs?)\b", seg)
+    if m:
+        duration = int(round(float(m.group(1))))
         seg = seg.replace(m.group(0), " ")
 
     m = re.search(r"(\d+)\s*x\s*(\d+)", seg)  # 5x5
@@ -94,28 +104,41 @@ def read_numbers(segment: str) -> tuple[float | None, int | None, int | None]:
     # "bench 60 kg 3 8" -> sets then reps
     if sets is None and reps is None and len(bare) >= 2:
         sets, reps = bare.pop(0), bare.pop(0)
-    if reps is None and bare:
+    if reps is None and duration is None and bare:
         reps = bare.pop(0)
     if sets is None and bare:
         sets = bare.pop(0)
-    return weight, sets, reps
+    return weight, sets, reps, duration
 
 
-def _item(ex: dict, weight, n_sets, reps) -> dict:
+def _item(ex: dict, weight, n_sets, reps, duration=None) -> dict:
     missing = []
-    if weight is None:
-        weight = 0.0
-        missing.append("weight")
-    if reps is None:
-        reps = 1
-        missing.append("reps")
+    if ex.get("measure", "reps") == "duration":
+        # a bare number on a timed lift ("plank 60") is seconds, not reps
+        if duration is None and reps is not None:
+            duration = reps
+        reps = None
+        if duration is None:
+            duration = 30
+            missing.append("duration")
+        if weight is None:
+            weight = 0.0
+    else:
+        if weight is None:
+            weight = 0.0
+            missing.append("weight")
+        if reps is None:
+            reps = 1
+            missing.append("reps")
+        duration = None
     if n_sets is None:
         n_sets = 1
     return {
         "exercise_id": ex["id"],
         "exercise_name": ex["name"],
         "weight_kg": float(weight),
-        "reps": int(reps),
+        "reps": int(reps) if reps is not None else None,
+        "duration_seconds": int(duration) if duration is not None else None,
         "sets": int(n_sets),
         "missing": missing,
     }
@@ -141,8 +164,8 @@ def parse_rules(transcript: str, exercises: list[dict]) -> list[dict]:
                 seg_start = hits[i - 1][1] if i > 0 else 0
                 seg_end = hits[i + 1][0] if i + 1 < len(hits) else len(clause)
                 segment = clause[seg_start:start] + " " + clause[end:seg_end]
-            weight, n_sets, reps = read_numbers(segment)
-            out.append(_item(ex, weight, n_sets, reps))
+            weight, n_sets, reps, duration = read_numbers(segment)
+            out.append(_item(ex, weight, n_sets, reps, duration))
     return out
 
 
@@ -150,8 +173,9 @@ def parse_rules(transcript: str, exercises: list[dict]) -> list[dict]:
 LLM_PROMPT = """You turn a spoken gym log into JSON.
 Pick the exercise from this list of ids only: {ids}
 Reply with JSON only and nothing else, in exactly this shape:
-{{"sets": [{{"exercise_id": "barbell-bench-press", "weight_kg": 60, "reps": 8, "sets": 3}}]}}
+{{"sets": [{{"exercise_id": "barbell-bench-press", "weight_kg": 60, "reps": 8, "duration_seconds": null, "sets": 3}}]}}
 Rules: weight_kg is in kilograms, use 0 when no weight is said; sets defaults to 1.
+For a timed hold (plank, wall sit) fill duration_seconds and set reps to null; otherwise set duration_seconds to null.
 If the speaker names no exercise, reply {{"sets": []}}."""
 
 
@@ -189,6 +213,7 @@ def parse_llm(transcript: str, exercises: list[dict]) -> list[dict]:
                     row.get("weight_kg"),
                     row.get("sets"),
                     row.get("reps"),
+                    row.get("duration_seconds"),
                 )
             )
         except (TypeError, ValueError):

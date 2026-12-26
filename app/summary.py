@@ -55,8 +55,8 @@ def session_summary(
 
     per_exercise: dict[str, dict] = {}
     tonnage = 0.0
+    time_seconds = 0
     for r in rows:
-        tonnage += r["weight_kg"] * r["reps"]
         slot = per_exercise.setdefault(
             r["exercise_id"],
             {
@@ -64,31 +64,63 @@ def session_summary(
                 "name": r["exercise_name"],
                 "sets": 0,
                 "tonnage_kg": 0.0,
+                "time_seconds": 0,
                 "best_weight_kg": 0.0,
+                "best_duration_seconds": 0,
             },
         )
         slot["sets"] += 1
-        slot["tonnage_kg"] += r["weight_kg"] * r["reps"]
-        slot["best_weight_kg"] = max(slot["best_weight_kg"], r["weight_kg"])
+        if r["reps"] is not None:  # a rep set: weight x reps counts toward tonnage
+            volume = r["weight_kg"] * r["reps"]
+            tonnage += volume
+            slot["tonnage_kg"] += volume
+            slot["best_weight_kg"] = max(slot["best_weight_kg"], r["weight_kg"])
+        if r["duration_seconds"]:  # a timed set: seconds under tension
+            time_seconds += r["duration_seconds"]
+            slot["time_seconds"] += r["duration_seconds"]
+            slot["best_duration_seconds"] = max(
+                slot["best_duration_seconds"], r["duration_seconds"]
+            )
 
-    # A PR = this session's best weight for a lift beats the best weight
-    # logged for it in any earlier session.
+    # A PR = this session beats the best logged for the lift in any earlier session:
+    # heaviest weight for a rep set, longest hold for a timed lift.
     prs = []
     for ex in per_exercise.values():
-        best_before = conn.execute(
-            """SELECT MAX(weight_kg) AS best FROM sets
-               WHERE exercise_id = ? AND session_id != ?""",
-            (ex["exercise_id"], sid),
-        ).fetchone()["best"]
-        if best_before is None or ex["best_weight_kg"] > best_before:
-            prs.append(
-                {
-                    "exercise_id": ex["exercise_id"],
-                    "name": ex["name"],
-                    "weight_kg": ex["best_weight_kg"],
-                    "previous_best_kg": best_before,
-                }
-            )
+        timed = ex["best_duration_seconds"] > 0 and ex["best_weight_kg"] == 0
+        if timed:
+            best_before = conn.execute(
+                """SELECT MAX(duration_seconds) AS best FROM sets
+                   WHERE exercise_id = ? AND session_id != ?""",
+                (ex["exercise_id"], sid),
+            ).fetchone()["best"]
+            if best_before is None or ex["best_duration_seconds"] > best_before:
+                prs.append(
+                    {
+                        "exercise_id": ex["exercise_id"],
+                        "name": ex["name"],
+                        "weight_kg": None,
+                        "duration_seconds": ex["best_duration_seconds"],
+                        "previous_best_kg": None,
+                        "previous_best_seconds": best_before,
+                    }
+                )
+        else:
+            best_before = conn.execute(
+                """SELECT MAX(weight_kg) AS best FROM sets
+                   WHERE exercise_id = ? AND session_id != ? AND reps IS NOT NULL""",
+                (ex["exercise_id"], sid),
+            ).fetchone()["best"]
+            if best_before is None or ex["best_weight_kg"] > best_before:
+                prs.append(
+                    {
+                        "exercise_id": ex["exercise_id"],
+                        "name": ex["name"],
+                        "weight_kg": ex["best_weight_kg"],
+                        "duration_seconds": None,
+                        "previous_best_kg": best_before,
+                        "previous_best_seconds": None,
+                    }
+                )
 
     minutes = duration_minutes(session, now)
     for ex in per_exercise.values():
@@ -102,6 +134,7 @@ def session_summary(
         "sets": len(rows),
         "exercises": len(per_exercise),
         "tonnage_kg": round(tonnage, 1),
+        "time_seconds": time_seconds,
         "est_kcal": estimate_kcal(minutes, body_weight_kg),
         "kcal_is_estimate": True,
         "prs": prs,
