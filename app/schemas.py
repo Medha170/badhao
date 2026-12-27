@@ -83,3 +83,30 @@ class DayFocusIn(BaseModel):
     """Which kind of day this is: arms, push, pull, legs, upper, lower, full, core — or "" for the default."""
 
     focus: str = ""
+
+
+class SplitIn(BaseModel):
+    """The week the user wants: a focus per day, and whether core is daily or gets its own day."""
+
+    split: list[str]
+    core_mode: Literal["daily", "own_day"] = "daily"
+
+
+class CustomExerciseIn(BaseModel):
+    exercise_id: str
+    sets: int = Field(default=3, ge=1, le=20)
+    reps: int | None = Field(default=None, ge=1, le=500)
+    duration_seconds: int | None = Field(default=None, ge=1, le=7200)
+
+
+class CustomDayIn(BaseModel):
+    title: str = ""
+    exercises: list[CustomExerciseIn] = Field(default_factory=list)
+
+
+class CustomPlanIn(BaseModel):
+    days: list[CustomDayIn] = Field(default_factory=list)
+
+
+class PlanModeIn(BaseModel):
+    mode: Literal["generated", "custom"]

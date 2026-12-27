@@ -19,10 +19,10 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import db, plan, sarvam, summary, voice
-from .schemas import (DayFocusIn, ExerciseIn, ProfileIn, SessionIn, SetIn, SpeakIn,
-                      SwapIn, TranslateIn)
+from .schemas import (CustomPlanIn, DayFocusIn, ExerciseIn, PlanModeIn, ProfileIn, SessionIn,
+                      SetIn, SpeakIn, SplitIn, SwapIn, TranslateIn)
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -431,19 +431,83 @@ def _plan_day_focus(conn: sqlite3.Connection) -> dict:
 
 @app.get("/api/plan")
 def get_plan(conn: sqlite3.Connection = Depends(get_conn)):
-    """Substep 2 + 3: the week for this profile, with the user's swaps applied."""
+    """Substep 2-4: the week for this profile — generated, or the user's own plan."""
     profile = db.get_profile(conn)
     if profile["level"] is None or profile["days_per_week"] is None:
         raise HTTPException(
             status_code=400,
             detail="Save your details in the Plan tab first (age, days per week, experience).",
         )
+
+    if profile["plan_mode"] == "custom" and profile["custom_plan"]:
+        plan_data = plan.build_custom_plan(profile, _all_exercises(conn), profile["custom_plan"])
+        plan_data["swaps"] = {}
+        plan_data["day_focus"] = {}
+        plan_data["custom_days"] = profile["custom_plan"]
+        return plan_data
+
     swaps = _plan_swaps(conn)
     day_focus = _plan_day_focus(conn)
     plan_data = plan.build_plan(profile, _all_exercises(conn), swaps, day_focus)
     plan_data["swaps"] = swaps
     plan_data["day_focus"] = day_focus
+    plan_data["custom_days"] = profile["custom_plan"]
     return plan_data
+
+
+@app.put("/api/plan/split")
+def set_plan_split(body: SplitIn, conn: sqlite3.Connection = Depends(get_conn)):
+    """Substep 4b: the user's own week — a focus per day, and core daily or on its own day."""
+    profile = db.get_profile(conn)
+    days = profile["days_per_week"]
+    if days is None:
+        raise HTTPException(status_code=400, detail="Save your details first (days per week).")
+    if len(body.split) != days:
+        raise HTTPException(
+            status_code=400, detail=f"Send exactly {days} days — one focus per day you train"
+        )
+    bad = [f for f in body.split if f not in plan.DAY_TEMPLATES]
+    if bad:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown focus {bad[0]!r}. Pick from: {', '.join(plan.DAY_FOCUSES)}",
+        )
+    db.set_profile(conn, "plan_split", json.dumps(body.split))
+    db.set_profile(conn, "core_mode", body.core_mode)
+    conn.commit()
+    return get_plan(conn)
+
+
+@app.put("/api/plan/custom")
+def set_custom_plan(body: CustomPlanIn, conn: sqlite3.Connection = Depends(get_conn)):
+    """Substep 4b: the user's own routine — their exercises, day by day."""
+    profile = db.get_profile(conn)
+    if profile["level"] is None:
+        raise HTTPException(status_code=400, detail="Save your details first (Plan tab).")
+    known = {r["id"] for r in conn.execute("SELECT id FROM exercises")}
+    days = []
+    for i, d in enumerate(body.days, start=1):
+        items = []
+        for ex in d.exercises:
+            if ex.exercise_id not in known:
+                raise HTTPException(status_code=400, detail=f"No exercise with id '{ex.exercise_id}'")
+            items.append(ex.model_dump())
+        days.append({"title": d.title.strip() or f"My day {i}", "exercises": items})
+    db.set_profile(conn, "custom_plan", json.dumps(days))
+    db.set_profile(conn, "plan_mode", "custom")
+    conn.commit()
+    return get_plan(conn)
+
+
+@app.post("/api/plan/mode")
+def set_plan_mode(body: PlanModeIn, conn: sqlite3.Connection = Depends(get_conn)):
+    """Switch between Badhao's generated plan and the user's own plan."""
+    profile = db.get_profile(conn)
+    if body.mode == "custom" and not profile["custom_plan"]:
+        raise HTTPException(status_code=400, detail="Add your own days first")
+    db.set_profile(conn, "plan_mode", body.mode)
+    conn.commit()
+    return get_plan(conn)
 
 
 @app.post("/api/plan/day/{day}/focus")

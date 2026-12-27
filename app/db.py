@@ -220,6 +220,16 @@ def _opt_float(value):
     return float(value) if value not in (None, "") else None
 
 
+def _opt_json(value):
+    """A JSON value stored as text in the profile table."""
+    if value in (None, ""):
+        return None
+    try:
+        return json.loads(value)
+    except ValueError:
+        return None
+
+
 def get_profile(conn: sqlite3.Connection) -> dict:
     out = dict(DEFAULT_PROFILE)
     for row in conn.execute("SELECT key, value FROM profile"):
@@ -236,4 +246,8 @@ def get_profile(conn: sqlite3.Connection) -> dict:
         "level": out.get("level") or None,
         "level_reason": out.get("level_reason") or None,
         "level_source": out.get("level_source") or None,
+        "core_mode": out.get("core_mode") or "daily",
+        "plan_split": _opt_json(out.get("plan_split")),
+        "plan_mode": out.get("plan_mode") or "generated",
+        "custom_plan": _opt_json(out.get("custom_plan")) or [],
     }

@@ -3,7 +3,7 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const state = { sessionId: null, exercises: [], restSeconds: 90, lang: "en-IN", nextUpName: null };
+  const state = { sessionId: null, exercises: [], restSeconds: 90, lang: "en-IN", nextUpName: null, plan: null };
 
   // ------------------------------------------------------------ helpers
   async function api(path, options = {}) {
@@ -608,6 +608,7 @@
   const setDetail = (x) => (x.reps != null ? `${x.reps} reps` : `${x.duration_seconds} s`);
 
   function renderPlan(p) {
+    state.plan = p;
     const box = $("plan-week");
     box.replaceChildren();
     box.appendChild(el("h3", { text: "Your week" }));
@@ -619,6 +620,37 @@
           `cardio ${p.cardio_min} min`,
       })
     );
+
+    // substep 4b: own week split, and Badhao's plan vs the user's own plan
+    box.appendChild(
+      el("div", { class: "day-actions" }, [
+        ...(p.mode === "custom" ? [] : [el("button", {
+          class: "chip-btn" + (splitOpen ? " on" : ""),
+          text: "Week split",
+          onclick: () => {
+            splitOpen = !splitOpen;
+            renderPlan(state.plan);
+          },
+        })]),
+        el("button", {
+          class: "chip-btn" + (p.mode !== "custom" ? " on" : ""),
+          text: "Badhao's plan",
+          onclick: () => setPlanMode("generated"),
+        }),
+        el("button", {
+          class: "chip-btn" + (p.mode === "custom" ? " on" : ""),
+          text: "My own plan",
+          onclick: () => openCustomBuilder(),
+        }),
+      ])
+    );
+
+    if (p.mode !== "custom") {
+      const splitBox = el("div", { class: "card hidden" });
+      box.appendChild(splitBox);
+      renderSplitEditor(splitBox, p);
+    }
+
     if (p.swaps && Object.keys(p.swaps).length) {
       box.appendChild(
         el("button", { class: "ghost small-btn", text: "Reset swaps", onclick: resetSwaps })
@@ -633,12 +665,16 @@
           el("span", { class: "muted small", text: `≈ ${d.estimated_min} min` }),
         ])
       );
-      card.appendChild(
-        el("div", { class: "day-actions" }, [
-          el("button", { class: "chip-btn", text: "Start this day", onclick: () => startDayFromPlan(d) }),
-          el("button", { class: "chip-btn", text: "Change focus", onclick: () => openFocusPicker(card, d) }),
-        ])
-      );
+      const custom = p.mode === "custom";
+      const actions = [
+        el("button", { class: "chip-btn", text: "Start this day", onclick: () => startDayFromPlan(d) }),
+      ];
+      if (!custom) {
+        actions.push(
+          el("button", { class: "chip-btn", text: "Change focus", onclick: () => openFocusPicker(card, d) })
+        );
+      }
+      card.appendChild(el("div", { class: "day-actions" }, actions));
 
       const section = (title, rows) => {
         if (!rows.length) return;
@@ -651,12 +687,18 @@
       section(
         "Main",
         d.main.map((m) =>
-          planRow(m.name, `${m.sets} × ${setDetail(m)} · rest ${m.rest_seconds} s`, m.exercise_id)
+          planRow(
+            m.name,
+            `${m.sets} × ${setDetail(m)} · rest ${m.rest_seconds} s`,
+            p.mode === "custom" ? null : m.exercise_id
+          )
         )
       );
       section(
         "Core",
-        d.core.map((c) => planRow(c.name, `${c.sets} × ${setDetail(c)}`, c.exercise_id))
+        d.core.map((c) =>
+          planRow(c.name, `${c.sets} × ${setDetail(c)}`, p.mode === "custom" ? null : c.exercise_id)
+        )
       );
       section("Cool-down", d.cooldown.map((w) => planRow(w.name, `${w.duration_seconds} s`)));
 
@@ -740,6 +782,157 @@
       }
     } catch (e) {
       toast("Could not start the day: " + e.message);
+    }
+  }
+
+
+  // ------------------------------------------------------------ substep 4b: split + own plan
+  let splitOpen = false;
+  let customDraft = [];
+
+  function renderSplitEditor(box, p) {
+    box.replaceChildren();
+    box.classList.toggle("hidden", !splitOpen);
+    if (!splitOpen) return;
+
+    box.appendChild(el("p", { class: "muted small", text: "Pick a focus for each day:" }));
+    p.days.forEach((d, i) => {
+      const sel = el("select", { class: "split-select" });
+      for (const [key, label] of Object.entries(FOCUS_LABELS)) {
+        const opt = el("option", { value: key, text: label });
+        if (key === (p.split[i] || d.focus)) opt.selected = true;
+        sel.appendChild(opt);
+      }
+      box.appendChild(el("div", { class: "split-row" }, [el("span", { text: `Day ${d.day}` }), sel]));
+    });
+
+    box.appendChild(
+      el("div", { class: "swap-panel" }, [
+        el("span", { class: "muted small", text: "Core:" }),
+        el("button", {
+          class: "chip-btn" + (p.core_mode === "daily" ? " on" : ""),
+          text: "Every day",
+          onclick: () => saveSplit("daily"),
+        }),
+        el("button", {
+          class: "chip-btn" + (p.core_mode === "own_day" ? " on" : ""),
+          text: "Own day",
+          onclick: () => saveSplit("own_day"),
+        }),
+      ])
+    );
+    box.appendChild(el("button", { class: "primary", text: "Save split", onclick: () => saveSplit(p.core_mode) }));
+  }
+
+  async function saveSplit(coreMode) {
+    const split = [...document.querySelectorAll(".split-select")].map((s) => s.value);
+    try {
+      await api("/api/plan/split", {
+        method: "PUT",
+        body: JSON.stringify({ split, core_mode: coreMode }),
+      });
+      toast("Split saved");
+      await loadPlanWeek();
+    } catch (e) {
+      toast("Could not save the split: " + e.message);
+    }
+  }
+
+  async function setPlanMode(mode) {
+    try {
+      await api("/api/plan/mode", { method: "POST", body: JSON.stringify({ mode }) });
+      await loadPlanWeek();
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+
+  function fillCustomExerciseSelect() {
+    const sel = $("custom-exercise");
+    if (sel.options.length) return;
+    sel.replaceChildren(...state.exercises.map((e) => el("option", { value: e.id, text: e.name })));
+    syncCustomMeasure();
+  }
+
+  function syncCustomMeasure() {
+    const ex = state.exercises.find((e) => e.id === $("custom-exercise").value);
+    $("custom-reps-label").textContent = ex && ex.measure === "duration" ? "Seconds" : "Reps";
+    $("custom-reps").value = ex && ex.measure === "duration" ? 30 : 10;
+  }
+
+  function openCustomBuilder() {
+    const p = state.plan;
+    if (p && p.custom_days && p.custom_days.length) {
+      setPlanMode("custom");
+      return;
+    }
+    fillCustomExerciseSelect();
+    customDraft = [];
+    renderCustomDraft();
+    $("custom-builder").classList.remove("hidden");
+    $("custom-builder").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function renderCustomDraft() {
+    const list = $("custom-list");
+    list.replaceChildren();
+    for (const it of customDraft) {
+      list.appendChild(
+        el("div", { class: "list-item" }, [
+          el("div", {}, [
+            el("div", { text: it.name }),
+            el("div", { class: "sub", text: `${it.sets} × ${it.reps != null ? it.reps + " reps" : it.duration_seconds + " s"}` }),
+          ]),
+          el("button", {
+            class: "del",
+            text: "×",
+            "aria-label": "Remove",
+            onclick: () => {
+              customDraft = customDraft.filter((x) => x !== it);
+              renderCustomDraft();
+            },
+          }),
+        ])
+      );
+    }
+  }
+
+  function addCustomExercise() {
+    const ex = state.exercises.find((e) => e.id === $("custom-exercise").value);
+    if (!ex) return;
+    const sets = Math.max(1, Number($("custom-sets").value) || 3);
+    const n = Math.max(1, Number($("custom-reps").value) || 10);
+    const item = { exercise_id: ex.id, name: ex.name, sets };
+    if (ex.measure === "duration") item.duration_seconds = n;
+    else item.reps = n;
+    customDraft.push(item);
+    renderCustomDraft();
+  }
+
+  async function saveCustomDay() {
+    if (!customDraft.length) {
+      toast("Add at least one exercise");
+      return;
+    }
+    const existing = (state.plan && state.plan.custom_days) || [];
+    const day = {
+      title: $("custom-title").value.trim(),
+      exercises: customDraft.map(({ exercise_id, sets, reps, duration_seconds }) => ({
+        exercise_id, sets, reps: reps ?? null, duration_seconds: duration_seconds ?? null,
+      })),
+    };
+    try {
+      await api("/api/plan/custom", {
+        method: "PUT",
+        body: JSON.stringify({ days: [...existing, day] }),
+      });
+      $("custom-builder").classList.add("hidden");
+      $("custom-title").value = "";
+      customDraft = [];
+      toast("Saved your day");
+      await loadPlanWeek();
+    } catch (e) {
+      toast("Could not save the day: " + e.message);
     }
   }
 
@@ -1079,6 +1272,13 @@
     $("set-exercise").addEventListener("change", syncMeasureField);
     $("btn-finish").addEventListener("click", finishSession);
     $("form-plan").addEventListener("submit", savePlan);
+    $("custom-exercise").addEventListener("change", syncCustomMeasure);
+    $("btn-custom-add").addEventListener("click", addCustomExercise);
+    $("btn-custom-save").addEventListener("click", saveCustomDay);
+    $("btn-custom-cancel").addEventListener("click", () => {
+      $("custom-builder").classList.add("hidden");
+      customDraft = [];
+    });
     $("btn-edit-plan").addEventListener("click", () => {
       setPlanFormOpen(true);
       $("plan-age").focus();

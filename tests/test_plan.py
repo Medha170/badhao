@@ -346,3 +346,64 @@ def test_a_bad_focus_is_rejected(client):
     _save(client)
     assert client.post("/api/plan/day/1/focus", json={"focus": "yoga"}).status_code == 400
     assert client.post("/api/plan/day/9/focus", json={"focus": "arms"}).status_code == 400
+
+
+# ------------------------------------------------------------------ substep 4b: split + own plan
+def test_the_user_can_set_their_own_week_split(client):
+    _save(client, days_per_week=3)
+    r = client.put("/api/plan/split", json={"split": ["push", "pull", "arms"], "core_mode": "daily"})
+    assert r.status_code == 200
+    p = r.json()
+    assert p["split"] == ["push", "pull", "arms"]
+    assert [d["title"] for d in p["days"]] == ["Push day", "Pull day", "Arms day"]
+    assert all(len(d["core"]) == 2 for d in p["days"])
+    # remembered
+    assert client.get("/api/plan").json()["split"] == ["push", "pull", "arms"]
+
+
+def test_core_can_get_its_own_day(client):
+    _save(client, days_per_week=4)
+    p = client.put("/api/plan/split",
+                   json={"split": ["upper", "lower", "upper", "lower"], "core_mode": "own_day"}).json()
+    assert p["days"][3]["focus"] == "core" and p["days"][3]["title"] == "Core day"
+    assert all(d["core"] == [] for d in p["days"][:3])   # no core on the other days
+    assert len(p["days"][3]["main"]) >= 3                # the core day is core work
+
+
+def test_a_bad_split_is_rejected(client):
+    _save(client, days_per_week=3)
+    assert client.put("/api/plan/split", json={"split": ["push", "pull"]}).status_code == 400
+    assert client.put("/api/plan/split", json={"split": ["push", "pull", "yoga"]}).status_code == 400
+
+
+def test_the_user_can_follow_their_own_plan(client):
+    _save(client, days_per_week=2)
+    r = client.put("/api/plan/custom", json={"days": [
+        {"title": "My push day", "exercises": [
+            {"exercise_id": "barbell-bench-press", "sets": 4, "reps": 6},
+            {"exercise_id": "plank", "sets": 3},
+        ]},
+        {"title": "", "exercises": [{"exercise_id": "lat-pulldown", "sets": 3, "reps": 10}]},
+    ]})
+    assert r.status_code == 200
+    p = r.json()
+    assert p["mode"] == "custom"
+    assert [d["title"] for d in p["days"]] == ["My push day", "My day 2"]
+    day1 = p["days"][0]
+    assert [(m["name"], m["sets"], m.get("reps") or m.get("duration_seconds")) for m in day1["main"]] == [
+        ("Barbell Bench Press", 4, 6), ("Plank", 3, 30)]
+    assert len(day1["warmup"]) == 3 and day1["cardio"] and len(day1["cooldown"]) == 3
+
+    # back to the generated plan, and again to mine
+    gen = client.post("/api/plan/mode", json={"mode": "generated"}).json()
+    assert gen["mode"] == "generated" and gen["days"][0]["title"] != "My push day"
+    mine = client.post("/api/plan/mode", json={"mode": "custom"}).json()
+    assert mine["mode"] == "custom" and mine["days"][0]["title"] == "My push day"
+
+
+def test_a_custom_plan_rejects_unknown_exercises_and_empty_mode_switch(client):
+    _save(client, days_per_week=2)
+    assert client.post("/api/plan/mode", json={"mode": "custom"}).status_code == 400  # nothing saved yet
+    bad = client.put("/api/plan/custom", json={"days": [{"title": "x", "exercises": [
+        {"exercise_id": "not-a-lift", "sets": 3}]}]})
+    assert bad.status_code == 400

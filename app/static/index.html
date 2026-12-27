@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#0f0e0c" />
   <title>Badhao — ek aur set, ek aur kilo</title>
-  <link rel="stylesheet" href="/static/styles.css?v=14" />
+  <link rel="stylesheet" href="/static/styles.css?v=15" />
 </head>
 <body>
   <header class="topbar">
@@ -162,6 +162,34 @@
       </form>
 
       <div id="plan-week"></div>
+
+      <div id="custom-builder" class="card hidden">
+        <h3>My own plan</h3>
+        <p class="muted small">Pick your exercises for a day. Warm-up, cardio and cool-down are added for you.</p>
+
+        <label for="custom-title">Day name</label>
+        <input id="custom-title" placeholder="e.g. My push day" />
+
+        <label for="custom-exercise">Exercise</label>
+        <select id="custom-exercise"></select>
+
+        <div class="grid2">
+          <div>
+            <label for="custom-sets">Sets</label>
+            <input id="custom-sets" type="number" min="1" max="20" value="3" />
+          </div>
+          <div>
+            <label id="custom-reps-label" for="custom-reps">Reps</label>
+            <input id="custom-reps" type="number" min="1" max="500" value="10" />
+          </div>
+        </div>
+
+        <button id="btn-custom-add" class="chip-btn" type="button">Add exercise</button>
+        <div id="custom-list" class="list"></div>
+
+        <button id="btn-custom-save" class="primary" type="button">Save day</button>
+        <button id="btn-custom-cancel" class="ghost" type="button">Cancel</button>
+      </div>
     </section>
 
     <!-- ------------------------------------------------ HISTORY -->
@@ -181,8 +209,8 @@
     <button data-view="history">History</button>
   </nav>
 
-  <footer class="stamp">Badhao v0.12.0 · UI build 27 Dec 2026</footer>
+  <footer class="stamp">Badhao v0.13.0 · UI build 27 Dec 2026</footer>
 
-  <script src="/static/app.js?v=17"></script>
+  <script src="/static/app.js?v=18"></script>
 </body>
 </html>
