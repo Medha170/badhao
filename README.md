@@ -25,6 +25,16 @@ At the end of a session it adds up what you did: total weight lifted, personal b
 
 Not built yet: a smart workout plan, the deploy.
 
+## Sarvam products used
+
+| Product | Model / endpoint | Where in the code | What it does here |
+| --- | --- | --- | --- |
+| Saaras v4 — speech to text | `saaras:v4`, `mode=codemix` · `POST /speech-to-text` | `app/sarvam.py` `transcribe()` → `POST /api/voice/parse` | turns a spoken set ("aaj bench press 60 kg, 3 sets of 8") into a transcript |
+| Bulbul v3 — text to speech | `bulbul:v3` · `POST /text-to-speech` | `app/sarvam.py` `speak()` → `POST /api/speak` | reads the form cues aloud, and speaks the rest-timer countdown (10…1) and "Rest over. Ek aur set." |
+| Sarvam 105B — chat | `sarvam-105b` · `POST /v2/chat/completions` | `app/voice.py` `parse_llm()` → `POST /api/voice/parse` | fallback parser: turns a messy voice log into structured sets when the rules parser finds no lift |
+
+All three calls sit in `app/sarvam.py` (one httpx client, key in the `api-subscription-key` header).
+
 ## Stack
 
 - **FastAPI** + **SQLite** (one file, `data/badhao.db`, created and seeded on first start)
