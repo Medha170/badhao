@@ -269,3 +269,11 @@ button.ghost {
 .split-row select { width: auto; min-width: 140px; }
 #custom-list .list-item { display: flex; justify-content: space-between; align-items: center; }
 #custom-list .del { color: var(--muted); }
+
+/* ---------------------------------------------------------------- plan tabs */
+.plan-tabs { display: flex; gap: 6px; margin: 8px 0 18px; }
+.tab-btn { flex: 1; background: #1a1815; color: var(--muted); border: 1px solid var(--line); border-radius: 12px; padding: 10px 6px; font-size: 13px; font-weight: 700; }
+.tab-btn.on { background: var(--accent); color: #16130a; border-color: var(--accent); }
+.plan-tab-body { display: flex; flex-direction: column; }
+.review-box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 6px 0 8px; }
+.review-note { margin: 6px 0 0; }

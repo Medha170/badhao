@@ -407,3 +407,44 @@ def test_a_custom_plan_rejects_unknown_exercises_and_empty_mode_switch(client):
     bad = client.put("/api/plan/custom", json={"days": [{"title": "x", "exercises": [
         {"exercise_id": "not-a-lift", "sets": 3}]}]})
     assert bad.status_code == 400
+
+
+# ------------------------------------------------------------------ token factory review
+def test_token_factory_reviews_the_plan(client, monkeypatch):
+    from app import sarvam
+
+    seen = {}
+
+    def fake(messages, **kw):
+        seen.update(kw)
+        seen["prompt"] = messages[-1]["content"]
+        return ('{"verdict": "too much", "notes": ["Cardio 15 min on top of five lifts is a lot for a beginner.", '
+                '"Rest of 60 s is short while learning the lifts."]}')
+
+    monkeypatch.setattr(sarvam, "chat", fake)
+    _save(client, goal="endurance", days_per_week=5, experience_months=3)
+    r = client.post("/api/plan/review")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["model"] == "glm5.3-flash"
+    assert body["verdict"] == "too much"
+    assert len(body["notes"]) == 2
+    assert seen["model"] == "glm5.3-flash" and seen["reasoning_effort"] == "low"
+    assert "Day 1" in seen["prompt"] and "beginner" in seen["prompt"]
+
+
+def test_review_needs_the_profile_first(client):
+    assert client.post("/api/plan/review").status_code == 400
+
+
+def test_a_failed_review_is_reported_not_swallowed(client, monkeypatch):
+    from app import sarvam
+
+    def boom(*a, **k):
+        raise sarvam.SarvamError(403, "invalid_api_key_error", "bad key")
+
+    monkeypatch.setattr(sarvam, "chat", boom)
+    _save(client)
+    r = client.post("/api/plan/review")
+    assert r.status_code == 502
+    assert "Token Factory review failed" in r.json()["detail"]

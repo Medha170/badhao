@@ -607,12 +607,59 @@
 
   const setDetail = (x) => (x.reps != null ? `${x.reps} reps` : `${x.duration_seconds} s`);
 
+  // ------------------------------------------------------------ plan tabs
+  let planTab = "generated";   // "split" | "generated" | "custom"
+  let splitDraft = null;       // { split: [...], core_mode } — only "Save split" writes it
+
+  function planTabBtn(key, label) {
+    return el("button", {
+      class: "tab-btn" + (planTab === key ? " on" : ""),
+      text: label,
+      onclick: () => setPlanTab(key),
+    });
+  }
+
+  function setPlanTab(tab) {
+    const p = state.plan;
+    if (tab === "generated" && p && p.mode === "custom") {
+      planTab = tab;
+      setPlanMode("generated");
+      return;
+    }
+    if (tab === "custom" && p && p.mode !== "custom" && (p.custom_days || []).length) {
+      planTab = tab;
+      setPlanMode("custom");
+      return;
+    }
+    planTab = tab;
+    if (tab !== "split") splitDraft = null;
+    renderPlan(state.plan);
+  }
+
   function renderPlan(p) {
     state.plan = p;
     const box = $("plan-week");
     box.replaceChildren();
-    box.appendChild(el("h3", { text: "Your week" }));
+    $("custom-builder").classList.add("hidden");
+
     box.appendChild(
+      el("div", { class: "plan-tabs" }, [
+        planTabBtn("split", "Week split"),
+        planTabBtn("generated", "Badhao's plan"),
+        planTabBtn("custom", "My own plan"),
+      ])
+    );
+
+    const body = el("div", { class: "plan-tab-body" });
+    box.appendChild(body);
+
+    if (planTab === "split") return renderSplitTab(body, p);
+    if (planTab === "custom") return renderCustomTab(body, p);
+    return renderGeneratedTab(body, p);
+  }
+
+  function renderGeneratedTab(body, p) {
+    body.appendChild(
       el("p", {
         class: "muted small",
         text:
@@ -621,91 +668,97 @@
       })
     );
 
-    // substep 4b: own week split, and Badhao's plan vs the user's own plan
-    box.appendChild(
+    if (p.swaps && Object.keys(p.swaps).length) {
+      body.appendChild(el("button", { class: "ghost small-btn", text: "Reset swaps", onclick: resetSwaps }));
+    }
+
+    const reviewBox = el("div", { class: "review-box hidden" });
+    body.appendChild(
       el("div", { class: "day-actions" }, [
-        ...(p.mode === "custom" ? [] : [el("button", {
-          class: "chip-btn" + (splitOpen ? " on" : ""),
-          text: "Week split",
-          onclick: () => {
-            splitOpen = !splitOpen;
-            renderPlan(state.plan);
-          },
-        })]),
-        el("button", {
-          class: "chip-btn" + (p.mode !== "custom" ? " on" : ""),
-          text: "Badhao's plan",
-          onclick: () => setPlanMode("generated"),
-        }),
-        el("button", {
-          class: "chip-btn" + (p.mode === "custom" ? " on" : ""),
-          text: "My own plan",
-          onclick: () => openCustomBuilder(),
-        }),
+        el("button", { class: "chip-btn", text: "Review my plan", onclick: () => reviewPlan(reviewBox) }),
       ])
     );
+    body.appendChild(reviewBox);
 
-    if (p.mode !== "custom") {
-      const splitBox = el("div", { class: "card hidden" });
-      box.appendChild(splitBox);
-      renderSplitEditor(splitBox, p);
-    }
-
-    if (p.swaps && Object.keys(p.swaps).length) {
-      box.appendChild(
-        el("button", { class: "ghost small-btn", text: "Reset swaps", onclick: resetSwaps })
-      );
-    }
-
-    for (const d of p.days) {
-      const card = el("div", { class: "card" });
-      card.appendChild(
-        el("div", { class: "row-between" }, [
-          el("strong", { text: `Day ${d.day} · ${d.title}` }),
-          el("span", { class: "muted small", text: `≈ ${d.estimated_min} min` }),
-        ])
-      );
-      const custom = p.mode === "custom";
-      const actions = [
-        el("button", { class: "chip-btn", text: "Start this day", onclick: () => startDayFromPlan(d) }),
-      ];
-      if (!custom) {
-        actions.push(
-          el("button", { class: "chip-btn", text: "Change focus", onclick: () => openFocusPicker(card, d) })
-        );
-      }
-      card.appendChild(el("div", { class: "day-actions" }, actions));
-
-      const section = (title, rows) => {
-        if (!rows.length) return;
-        card.appendChild(el("div", { class: "plan-section-title", text: title }));
-        rows.forEach((r) => card.appendChild(r));
-      };
-
-      section("Warm-up", d.warmup.map((w) => planRow(w.name, `${w.duration_seconds} s`)));
-      if (d.cardio) section("Cardio", [planRow(d.cardio.name, `${d.cardio.duration_min} min`)]);
-      section(
-        "Main",
-        d.main.map((m) =>
-          planRow(
-            m.name,
-            `${m.sets} × ${setDetail(m)} · rest ${m.rest_seconds} s`,
-            p.mode === "custom" ? null : m.exercise_id
-          )
-        )
-      );
-      section(
-        "Core",
-        d.core.map((c) =>
-          planRow(c.name, `${c.sets} × ${setDetail(c)}`, p.mode === "custom" ? null : c.exercise_id)
-        )
-      );
-      section("Cool-down", d.cooldown.map((w) => planRow(w.name, `${w.duration_seconds} s`)));
-
-      box.appendChild(card);
-    }
+    for (const d of p.days) body.appendChild(dayCard(d, p));
   }
 
+  function renderCustomTab(body, p) {
+    if (p.mode === "custom" && p.days.length) {
+      body.appendChild(
+        el("div", { class: "day-actions" }, [
+          el("button", { class: "chip-btn", text: "Add a day", onclick: () => openCustomBuilder() }),
+        ])
+      );
+      for (const d of p.days) body.appendChild(dayCard(d, p));
+      return;
+    }
+    body.appendChild(
+      el("p", { class: "muted small", text: "No days in your own plan yet — build one below." })
+    );
+    openCustomBuilder();
+  }
+
+  function dayCard(d, p) {
+    const card = el("div", { class: "card" });
+    card.appendChild(
+      el("div", { class: "row-between" }, [
+        el("strong", { text: `Day ${d.day} · ${d.title}` }),
+        el("span", { class: "muted small", text: `≈ ${d.estimated_min} min` }),
+      ])
+    );
+    const custom = p.mode === "custom";
+    const actions = [
+      el("button", { class: "chip-btn", text: "Start this day", onclick: () => startDayFromPlan(d) }),
+    ];
+    if (!custom) {
+      actions.push(
+        el("button", { class: "chip-btn", text: "Change focus", onclick: () => openFocusPicker(card, d) })
+      );
+    }
+    card.appendChild(el("div", { class: "day-actions" }, actions));
+
+    const section = (title, rows) => {
+      if (!rows.length) return;
+      card.appendChild(el("div", { class: "plan-section-title", text: title }));
+      rows.forEach((r) => card.appendChild(r));
+    };
+
+    section("Warm-up", d.warmup.map((w) => planRow(w.name, `${w.duration_seconds} s`)));
+    if (d.cardio) section("Cardio", [planRow(d.cardio.name, `${d.cardio.duration_min} min`)]);
+    section(
+      "Main",
+      d.main.map((m) =>
+        planRow(m.name, `${m.sets} × ${setDetail(m)} · rest ${m.rest_seconds} s`, custom ? null : m.exercise_id)
+      )
+    );
+    section(
+      "Core",
+      d.core.map((c) => planRow(c.name, `${c.sets} × ${setDetail(c)}`, custom ? null : c.exercise_id))
+    );
+    section("Cool-down", d.cooldown.map((w) => planRow(w.name, `${w.duration_seconds} s`)));
+    return card;
+  }
+
+  async function reviewPlan(box) {
+    box.classList.remove("hidden");
+    box.replaceChildren(
+      el("p", { class: "muted small", text: "Reviewing your week with Token Factory (GLM-5.3 Flash)…" })
+    );
+    try {
+      const r = await api("/api/plan/review", { method: "POST" });
+      box.replaceChildren();
+      box.appendChild(
+        el("p", { class: "small" }, [
+          el("strong", { text: `Verdict: ${r.verdict}` }),
+          el("span", { class: "muted small", text: `  · ${r.model}` }),
+        ])
+      );
+      for (const n of r.notes) box.appendChild(el("p", { class: "small review-note", text: "· " + n }));
+    } catch (e) {
+      box.replaceChildren(el("p", { class: "muted small", text: "Could not review: " + e.message }));
+    }
+  }
 
   // ------------------------------------------------------------ substep 4: focus + start a day
   const FOCUS_LABELS = {
@@ -787,50 +840,64 @@
 
 
   // ------------------------------------------------------------ substep 4b: split + own plan
-  let splitOpen = false;
+  // ------------------------------------------------------------ week split (a draft; saved on the button)
   let customDraft = [];
 
-  function renderSplitEditor(box, p) {
-    box.replaceChildren();
-    box.classList.toggle("hidden", !splitOpen);
-    if (!splitOpen) return;
+  function renderSplitTab(body, p) {
+    if (!splitDraft) splitDraft = { split: [...(p.split || [])], core_mode: p.core_mode || "daily" };
+    const d = splitDraft;
 
-    box.appendChild(el("p", { class: "muted small", text: "Pick a focus for each day:" }));
-    p.days.forEach((d, i) => {
+    body.appendChild(el("p", { class: "muted small", text: "Pick a focus for each day, then save." }));
+
+    const card = el("div", { class: "card" });
+    p.days.forEach((day, i) => {
       const sel = el("select", { class: "split-select" });
       for (const [key, label] of Object.entries(FOCUS_LABELS)) {
         const opt = el("option", { value: key, text: label });
-        if (key === (p.split[i] || d.focus)) opt.selected = true;
+        if (key === (d.split[i] || day.focus)) opt.selected = true;
         sel.appendChild(opt);
       }
-      box.appendChild(el("div", { class: "split-row" }, [el("span", { text: `Day ${d.day}` }), sel]));
+      sel.addEventListener("change", () => {
+        d.split[i] = sel.value;
+      });
+      card.appendChild(el("div", { class: "split-row" }, [el("span", { text: `Day ${day.day}` }), sel]));
     });
 
-    box.appendChild(
+    card.appendChild(
       el("div", { class: "swap-panel" }, [
         el("span", { class: "muted small", text: "Core:" }),
         el("button", {
-          class: "chip-btn" + (p.core_mode === "daily" ? " on" : ""),
+          class: "chip-btn" + (d.core_mode === "daily" ? " on" : ""),
           text: "Every day",
-          onclick: () => saveSplit("daily"),
+          onclick: () => {
+            d.core_mode = "daily";
+            renderPlan(state.plan);
+          },
         }),
         el("button", {
-          class: "chip-btn" + (p.core_mode === "own_day" ? " on" : ""),
+          class: "chip-btn" + (d.core_mode === "own_day" ? " on" : ""),
           text: "Own day",
-          onclick: () => saveSplit("own_day"),
+          onclick: () => {
+            d.core_mode = "own_day";
+            renderPlan(state.plan);
+          },
         }),
       ])
     );
-    box.appendChild(el("button", { class: "primary", text: "Save split", onclick: () => saveSplit(p.core_mode) }));
+    body.appendChild(card);
+
+    body.appendChild(el("button", { class: "primary", text: "Save split", onclick: saveSplit }));
   }
 
-  async function saveSplit(coreMode) {
-    const split = [...document.querySelectorAll(".split-select")].map((s) => s.value);
+  async function saveSplit() {
+    if (!splitDraft) return;
     try {
       await api("/api/plan/split", {
         method: "PUT",
-        body: JSON.stringify({ split, core_mode: coreMode }),
+        body: JSON.stringify({ split: splitDraft.split, core_mode: splitDraft.core_mode }),
       });
+      splitDraft = null;
+      planTab = "generated";     // show the rebuilt week
       toast("Split saved");
       await loadPlanWeek();
     } catch (e) {
@@ -861,11 +928,6 @@
   }
 
   function openCustomBuilder() {
-    const p = state.plan;
-    if (p && p.custom_days && p.custom_days.length) {
-      setPlanMode("custom");
-      return;
-    }
     fillCustomExerciseSelect();
     customDraft = [];
     renderCustomDraft();
@@ -929,6 +991,7 @@
       $("custom-builder").classList.add("hidden");
       $("custom-title").value = "";
       customDraft = [];
+      planTab = "custom";
       toast("Saved your day");
       await loadPlanWeek();
     } catch (e) {

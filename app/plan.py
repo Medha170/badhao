@@ -476,3 +476,57 @@ def build_custom_plan(profile: dict, exercises: list[dict], custom_days: list[di
         "mode": "custom",
         "days": out_days,
     }
+
+
+# =====================================================================
+# Token Factory review: another model reads the week and says if it is feasible
+# =====================================================================
+REVIEW_MODEL = "glm5.3-flash"
+
+REVIEW_PROMPT = """You are a strength coach reviewing one person's workout week before they start it.
+You get their age, gender, goal, days per week, months of gym experience and their level,
+then the week itself: each day's main lifts (sets x reps, rest), core work and cardio minutes.
+Reply with JSON only, nothing else:
+{{"verdict": "ok" | "too much" | "too little", "notes": ["<short note>", "<short note>", "<short note>"]}}
+Each note is one sentence under 20 words, specific to this week (for example the cardio time,
+the rest time, or a day that looks heavy for the level). Do not invent injuries or medical
+history and do not give medical advice."""
+
+
+def plan_summary_text(profile: dict, plan_data: dict) -> str:
+    lines = [
+        f"age {profile.get('age')}, gender {profile.get('gender') or 'not said'}, "
+        f"goal {profile.get('goal')}, {profile.get('days_per_week')} days a week, "
+        f"{profile.get('experience_months')} months of gym experience, level {profile.get('level')}.",
+        f"Plan: {plan_data.get('days_per_week')} days, {plan_data.get('reps')} reps per main set, "
+        f"rest {plan_data.get('rest_seconds')} s, cardio {plan_data.get('cardio_min')} min a day.",
+    ]
+    for d in plan_data.get("days", []):
+        main = "; ".join(
+            f"{m['name']} {m['sets']}x{m.get('reps') or str(m.get('duration_seconds')) + 's'}"
+            for m in d.get("main", [])
+        )
+        core = "; ".join(c["name"] for c in d.get("core", []))
+        lines.append(f"Day {d['day']} ({d['title']}): {main}" + (f" | core: {core}" if core else ""))
+    return "\n".join(lines)
+
+
+def review_plan(profile: dict, plan_data: dict) -> dict:
+    """Ask a Token Factory model (GLM-5.3 Flash) whether this week is feasible for this person."""
+    from . import sarvam
+
+    reply = sarvam.chat(
+        [
+            {"role": "system", "content": REVIEW_PROMPT},
+            {"role": "user", "content": plan_summary_text(profile, plan_data)},
+        ],
+        model=REVIEW_MODEL,
+        reasoning_effort="low",
+        max_tokens=400,
+    )
+    data = _extract_json(reply)
+    verdict = str(data.get("verdict", "")).strip().lower()
+    if verdict not in ("ok", "too much", "too little"):
+        verdict = "ok" if not verdict else verdict
+    notes = [str(n).strip() for n in (data.get("notes") or []) if str(n).strip()][:4]
+    return {"model": REVIEW_MODEL, "verdict": verdict, "notes": notes}

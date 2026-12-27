@@ -28,6 +28,8 @@ At the end of a session it adds up what you did: total weight lifted, personal b
   - *substep 3*: every main and core lift has a **swap** — "Too hard" lists easier lifts of the same movement, "Too easy" lists harder ones (same pattern, ranked by level). A swap is remembered, never duplicates a lift already in that day, and **Reset swaps** undoes them all.
   - *substep 4 (first half)*: **Start this day** turns a plan day into a session — Today shows "Next up: Arm Circles · set 1 of 1", pre-picks the lift, and after each set Bulbul says "Next up: Hip Circles" before the rest countdown. **Change focus** re-focuses a day (e.g. Lower body → Arms day) and remembers it.
   - *substep 4 (second half)*: **Week split** — pick a focus for each day (full body, upper, lower, push, pull, legs, core, arms) and whether core is **every day** or gets **its own day**. **My own plan** — build your own days from the library (sets, reps or seconds) and Badhao wraps them in the same warm-up, cardio and cool-down; switch between *Badhao's plan* and *My own plan* any time.
+  - **tabs**: *Week split* (draft editor — nothing saves until **Save split**), *Badhao's plan* (the generated week + **Review my plan**), *My own plan* (your own days and the builder).
+  - **Review my plan** — Token Factory (`glm5.3-flash`) reads the week with your details and replies with a verdict (ok / too much / too little) and 2–3 notes on feasibility.
   - the details form hides behind **Edit details** once saved.
 - **Open library**: 61 seeded exercises (49 lifts, 6 cardio machines, 12 stretches), and you can add your own from Coach → *Add a lift* (name, muscles, cues); a new lift is in the dropdown and matched by voice straight away
 - **API**: exercise library, sessions, sets, summary, profile, voice parse, speak
@@ -41,6 +43,7 @@ Not built yet: a smart workout plan, the deploy.
 | Saaras v4 — speech to text | `saaras:v4`, `mode=codemix` · `POST /speech-to-text` | `app/sarvam.py` `transcribe()` → `POST /api/voice/parse` | turns a spoken set ("aaj bench press 60 kg, 3 sets of 8") into a transcript |
 | Bulbul v3 — text to speech | `bulbul:v3` · `POST /text-to-speech` | `app/sarvam.py` `speak()` → `POST /api/speak` | reads the form cues aloud, and speaks the rest-timer countdown (10…1) and "Rest over. Ek aur set." |
 | Sarvam 105B — chat | `sarvam-105b` · `POST /v2/chat/completions` | `app/voice.py` `parse_llm()` → `POST /api/voice/parse` | fallback parser: turns a messy voice log into structured sets when the rules parser finds no lift |
+| Token Factory — GLM-5.3 Flash | `glm5.3-flash` · `POST /v2/chat/completions` | `app/plan.py` `review_plan()` → `POST /api/plan/review` | reads the week with the user's details and says whether the load is feasible (verdict + notes) |
 | Mayura v1 — translate | `mayura:v1` · `POST /translate` | `app/sarvam.py` `translate()` → `POST /api/exercises/{id}/translate` | the coach screen's language picker: the three form cues and the commonest mistake in Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi or Odia; Bulbul then reads them in that language |
 
 All four calls sit in `app/sarvam.py` (one httpx client, key in the `api-subscription-key` header).
@@ -60,7 +63,7 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs for the interactive API docs.
 
 ```bash
-pytest -q          # 69 tests, all green
+pytest -q          # 72 tests, all green
 ```
 
 Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
@@ -98,6 +101,7 @@ Notes:
 | PUT | `/api/plan/split` | the user's week: a focus per day + `core_mode` (`daily` \| `own_day`) |
 | PUT | `/api/plan/custom` | save the user's own days (exercise ids, sets, reps/seconds) and switch to them |
 | POST | `/api/plan/mode` | switch between the generated plan and the user's own |
+| POST | `/api/plan/review` | Token Factory review of the current week (verdict + notes) |
 | DELETE | `/api/plan/swaps` | clear every swap |
 | POST | `/api/sessions` | start a workout session (optionally with a `plan` of exercises to walk through) |
 | GET | `/api/sessions` | recent sessions with sets and tonnage |

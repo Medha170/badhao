@@ -22,7 +22,7 @@ from . import db, plan, sarvam, summary, voice
 from .schemas import (CustomPlanIn, DayFocusIn, ExerciseIn, PlanModeIn, ProfileIn, SessionIn,
                       SetIn, SpeakIn, SplitIn, SwapIn, TranslateIn)
 
-__version__ = "0.13.0"
+__version__ = "0.14.0"
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -497,6 +497,21 @@ def set_custom_plan(body: CustomPlanIn, conn: sqlite3.Connection = Depends(get_c
     db.set_profile(conn, "plan_mode", "custom")
     conn.commit()
     return get_plan(conn)
+
+
+@app.post("/api/plan/review")
+def review_plan(conn: sqlite3.Connection = Depends(get_conn)):
+    """Token Factory (GLM-5.3 Flash) reads the week and says whether the load is feasible."""
+    profile = db.get_profile(conn)
+    if profile["level"] is None:
+        raise HTTPException(status_code=400, detail="Save your details in the Plan tab first.")
+    plan_data = get_plan(conn)
+    try:
+        return plan.review_plan(profile, plan_data)
+    except sarvam.SarvamError as e:
+        raise HTTPException(
+            status_code=502, detail=f"Token Factory review failed ({e.status} {e.code}): {e.message}"
+        )
 
 
 @app.post("/api/plan/mode")

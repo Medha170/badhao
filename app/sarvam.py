@@ -74,15 +74,22 @@ def transcribe(
     }
 
 
-def chat(messages: list[dict], max_tokens: int = 500, temperature: float = 0.1) -> str:
-    """Sarvam 105B: messages -> the assistant's text."""
+def chat(
+    messages: list[dict],
+    max_tokens: int = 500,
+    temperature: float = 0.1,
+    model: str = "sarvam-105b",
+    reasoning_effort: str | None = "none",
+) -> str:
+    """Chat completions on /v2 — Sarvam 105B by default, or a Token Factory model."""
     payload = {
-        "model": "sarvam-105b",
+        "model": model,
         "messages": messages,
         "max_tokens": max_tokens,
         "temperature": temperature,
-        "reasoning_effort": "none",
     }
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
     with httpx.Client(timeout=CHAT_TIMEOUT) as client:
         resp = client.post(f"{BASE}/v2/chat/completions", json=payload, headers=_headers())
     if resp.status_code != 200:
