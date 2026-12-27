@@ -731,6 +731,13 @@
       show("today");
       await renderSession();
       toast("Started · " + day.title);
+      // the first "next up" is spoken the moment the day starts — the later ones
+      // come from the rest timer
+      if (state.nextUpName) {
+        const line = `Next up: ${state.nextUpName}`;
+        speechUrl(line, "en-IN").catch(() => {});
+        sayClip(line, "en-IN");
+      }
     } catch (e) {
       toast("Could not start the day: " + e.message);
     }
