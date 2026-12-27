@@ -261,7 +261,7 @@ button.ghost {
 
 /* ---------------------------------------------------------------- next up */
 .next-up { background: #1f1b12; border: 1px solid var(--accent); color: var(--accent); border-radius: 12px; padding: 9px 12px; font-weight: 700; font-size: 14px; margin-bottom: 12px; }
-.day-actions { display: flex; gap: 8px; margin: 10px 0 2px; }
+.day-actions { display: flex; gap: 8px; margin: 10px 0 12px; }
 .chip-btn.on { background: var(--accent); color: #16130a; border-color: var(--accent); }
 
 /* ---------------------------------------------------------------- week split */
