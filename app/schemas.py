@@ -35,6 +35,7 @@ class ProfileIn(BaseModel):
     goal: Literal["fat_loss", "muscle_gain", "strength", "general_fitness", "endurance"] | None = None
     days_per_week: int | None = Field(default=None, ge=1, le=7)
     experience_months: int | None = Field(default=None, ge=0, le=600)
+    gender: Literal["female", "male", "other"] | None = None
 
 
 class SpeakIn(BaseModel):

@@ -228,6 +228,7 @@ def get_profile(conn: sqlite3.Connection) -> dict:
         "goal": out.get("goal") or None,
         "days_per_week": _opt_int(out.get("days_per_week")),
         "experience_months": _opt_int(out.get("experience_months")),
+        "gender": out.get("gender") or None,
         "level": out.get("level") or None,
         "level_reason": out.get("level_reason") or None,
         "level_source": out.get("level_source") or None,

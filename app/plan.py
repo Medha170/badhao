@@ -115,7 +115,9 @@ GOAL_TWEAK = {
     "endurance": {"cardio_min": 15, "rest": -30, "reps": 6},
 }
 
-# which kind of day each day of the week is, by how many days you train
+# which kind of day each day of the week is, by how many days you train.
+# NOTE for substep 4: the user will be able to say how they want to split the week
+# (e.g. "arms day instead of a second upper day"), and the core day should be a choice.
 SPLITS = {
     1: ["full"],
     2: ["full", "full"],
@@ -141,8 +143,15 @@ WARMUP_COUNT = 3
 COOLDOWN_COUNT = 3
 CORE_PER_DAY = 2
 
+# Bodyweight upper-body movements ask for more upper-body strength to start with.
+# For a female user the beginner plan treats them as one level harder, so it picks
+# machines and dumbbells instead until she is past the beginner level. It is a
+# starting-point adjustment, not a rule about anyone: the plan can always be swapped.
+GENDER_MIN_LEVEL_BUMP = {"female": {"push-up": 1}}
 
-def _pick(exercises, kind, pattern, level_num, counts, offset, phase=None, today=None, strict=False):
+
+def _pick(exercises, kind, pattern, level_num, counts, offset, phase=None, today=None,
+          strict=False, bump=None):
     """Choose one exercise for a slot: right kind, allowed at this level, used least so far."""
     cands = [
         e for e in exercises
@@ -151,7 +160,10 @@ def _pick(exercises, kind, pattern, level_num, counts, offset, phase=None, today
         and (phase is None or e["phase"] == phase)
     ]
     if kind == "lift":
-        allowed = [e for e in cands if e["min_level"] <= level_num] or cands
+        bump = bump or {}
+        allowed = [
+            e for e in cands if e["min_level"] + bump.get(e["id"], 0) <= level_num
+        ] or cands
     else:
         allowed = cands
     if not allowed:
@@ -189,6 +201,7 @@ def build_plan(profile: dict, exercises: list[dict]) -> dict:
     rest = max(30, shape["rest"] + tweak["rest"])
     cardio_min = tweak["cardio_min"]
     level_num = LEVEL_NUM.get(level, 1)
+    bump = GENDER_MIN_LEVEL_BUMP.get(profile.get("gender") or "", {})
 
     counts: dict[str, int] = {}   # how often each exercise is used this week
     out_days = []
@@ -202,7 +215,7 @@ def build_plan(profile: dict, exercises: list[dict]) -> dict:
 
         def take(kind, pattern, offset, phase=None, strict=False):
             ex = _pick(exercises, kind, pattern, level_num, counts, offset,
-                       phase=phase, today=today, strict=strict)
+                       phase=phase, today=today, strict=strict, bump=bump)
             if ex:
                 counts[ex["id"]] = counts.get(ex["id"], 0) + 1
                 today.add(ex["id"])
@@ -283,6 +296,7 @@ def build_plan(profile: dict, exercises: list[dict]) -> dict:
     return {
         "level": level,
         "goal": goal,
+        "gender": profile.get("gender"),
         "days_per_week": days,
         "reps": reps,
         "rest_seconds": rest,

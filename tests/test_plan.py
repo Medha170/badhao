@@ -172,3 +172,37 @@ def test_five_days_include_a_core_day(client):
     assert core_day["core"] == []           # the whole day is core work
     assert all(m["pattern"] == "core" for m in core_day["main"])
     assert core_day["cardio"]["duration_min"] > p["days"][0]["cardio"]["duration_min"]
+
+
+# ------------------------------------------------------------------ gender
+def test_gender_is_saved_with_the_profile(client):
+    p = _save(client, gender="female")
+    assert p["gender"] == "female"
+    assert client.get("/api/profile").json()["gender"] == "female"
+    assert client.put("/api/profile", json={"gender": "nope"}).status_code == 422
+
+
+def _all_main_lifts(client, level_months, gender):
+    """Every lift that can appear in a week, across all goals and day counts."""
+    names = set()
+    for goal in ("fat_loss", "muscle_gain", "strength", "general_fitness", "endurance"):
+        for days in range(1, 8):
+            _save(client, goal=goal, days_per_week=days, experience_months=level_months, gender=gender)
+            p = client.get("/api/plan").json()
+            for d in p["days"]:
+                names |= {m["name"] for m in d["main"]}
+    return names
+
+
+def test_a_female_beginner_gets_no_push_ups(client):
+    assert "Push-Up" not in _all_main_lifts(client, 3, "female")
+    assert "Push-Up" in _all_main_lifts(client, 3, "male")
+
+
+def test_push_ups_come_back_once_she_is_intermediate(client):
+    assert "Push-Up" in _all_main_lifts(client, 12, "female")
+
+
+def test_the_plan_echoes_the_gender_it_used(client):
+    _save(client, gender="female")
+    assert client.get("/api/plan").json()["gender"] == "female"

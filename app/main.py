@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from . import db, plan, sarvam, summary, voice
 from .schemas import ExerciseIn, ProfileIn, SessionIn, SetIn, SpeakIn, TranslateIn
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -322,7 +322,7 @@ def _refresh_level(conn: sqlite3.Connection) -> dict:
 def update_profile(body: ProfileIn, conn: sqlite3.Connection = Depends(get_conn)):
     for field in (
         "body_weight_kg", "rest_seconds", "age", "height_cm",
-        "goal", "days_per_week", "experience_months",
+        "goal", "days_per_week", "experience_months", "gender",
     ):
         value = getattr(body, field)
         if value is not None:

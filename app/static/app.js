@@ -505,6 +505,12 @@
     set("plan-days", p.days_per_week);
     set("plan-exp", p.experience_months);
     if (p.goal) $("plan-goal").value = p.goal;
+    $("plan-gender").value = p.gender || "";
+  }
+
+  function setPlanFormOpen(open) {
+    $("form-plan").classList.toggle("hidden", !open);
+    $("btn-edit-plan").classList.toggle("hidden", open);
   }
 
 
@@ -574,6 +580,7 @@
       const p = await api("/api/profile");
       fillPlanForm(p);
       renderLevel(p);
+      setPlanFormOpen(!p.level);   // details saved -> the form stays out of the way
       if (p.level) {
         await loadPlanWeek();
       } else {
@@ -599,6 +606,7 @@
       days_per_week: num("plan-days"),
       experience_months: num("plan-exp"),
       goal: $("plan-goal").value,
+      gender: $("plan-gender").value || null,
     };
     if (body.age === null || body.days_per_week === null || body.experience_months === null) {
       toast("Age, days per week and experience are needed");
@@ -607,6 +615,7 @@
     try {
       const p = await api("/api/profile", { method: "PUT", body: JSON.stringify(body) });
       renderLevel(p);
+      setPlanFormOpen(false);
       await loadPlanWeek();
       toast("Saved — level: " + (p.level || "—"));
     } catch (e) {
@@ -886,6 +895,10 @@
     $("set-exercise").addEventListener("change", syncMeasureField);
     $("btn-finish").addEventListener("click", finishSession);
     $("form-plan").addEventListener("submit", savePlan);
+    $("btn-edit-plan").addEventListener("click", () => {
+      setPlanFormOpen(true);
+      $("plan-age").focus();
+    });
     $("rest-minus").addEventListener("click", () => {
       rest.remaining = Math.max(5, rest.remaining - 15);
       renderRest();
