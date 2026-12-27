@@ -15,14 +15,14 @@ At the end of a session it adds up what you did: total weight lifted, personal b
 - **Phone UI** (served at `/`): Today, Coach and History tabs
   - **Voice logging**: tap *Speak your set*, say "aaj bench press 60 kg, 3 sets of 8", check what it heard, tap **Add** — it writes all 3 sets. Saaras v4 transcribes, a rules parser turns the sentence into sets (Sarvam 105B is the fallback when the rules find no lift)
   - manual logging: pick a lift, weight × reps, delete a set, tonnage adds up live
-  - **timed lifts**: plank, side plank, wall sit and hollow hold are logged in seconds ("plank 60 seconds" by voice too); the summary adds hold time and a timed PR is your longest hold
+  - **timed lifts**: plank, side plank, wall sit, hollow hold and the cardio machines (treadmill, stationary bike, elliptical, rowing machine, stair climber, skipping rope) are logged in seconds — "treadmill 20 minutes" by voice too; the summary adds hold time and a timed PR is your longest hold
   - a PR toast the moment a set beats your best
   - **rest timer**: starts after every set (90 s by default, from the profile), −15s / +15s / Skip, and Bulbul counts 10, 9, 8 … in English, then says "Rest over. Ek aur set." 
   - session summary: tonnage, sets, estimated kcal, personal bests, per-exercise breakdown
-  - **exercise coach**: search a lift, muscles, 3 form cues, the commonest mistake, a video link, and *Read the cues aloud* (Bulbul v3)
+  - **exercise coach**: search a lift (debounced — one request per pause, not per keystroke), muscles, 3 form cues, the commonest mistake, a video link, and *Read the cues aloud* (Bulbul v3)
   - **language picker** (Mayura v1): the cues and the mistake in any of 10 Indian languages, and the read-aloud follows the chosen language
 - **Plan tab — substep 1 of the smart plan**: age, height, weight, goal, days per week and months of experience → a level (**beginner / intermediate / advanced**) with the reason shown. Rules decide; Sarvam 105B can override the level with its own reason when it sees one.
-- **Open library**: 40 seeded lifts, and you can add your own from Coach → *Add a lift* (name, muscles, cues); a new lift is in the dropdown and matched by voice straight away
+- **Open library**: 49 seeded lifts, and you can add your own from Coach → *Add a lift* (name, muscles, cues); a new lift is in the dropdown and matched by voice straight away
 - **API**: exercise library, sessions, sets, summary, profile, voice parse, speak
 
 Not built yet: a smart workout plan, the deploy.
@@ -53,7 +53,7 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs for the interactive API docs.
 
 ```bash
-pytest -q          # 44 tests, all green
+pytest -q          # 46 tests, all green
 ```
 
 Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
@@ -69,7 +69,7 @@ Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow brows
 
 Notes:
 - A free instance sleeps when idle; the first visit after a nap takes a little while to wake.
-- On the free plan the disk is ephemeral: the SQLite file is rebuilt and reseeded (40 lifts) whenever the service restarts, so logged sessions do not survive a restart. Fine for a demo.
+- On the free plan the disk is ephemeral: the SQLite file is rebuilt and reseeded (49 lifts) whenever the service restarts, so logged sessions do not survive a restart. Fine for a demo.
 - `Dockerfile` is in the repo if you would rather use Hugging Face Spaces, Fly or Railway.
 
 ## API

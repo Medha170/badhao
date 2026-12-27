@@ -266,3 +266,13 @@ def test_translate_reports_a_mayura_failure(client, monkeypatch):
     r = client.post("/api/exercises/lat-pulldown/translate", json={"language_code": "ta-IN"})
     assert r.status_code == 502
     assert "Mayura failed" in r.json()["detail"]
+
+
+def test_cardio_machines_are_in_the_library(client):
+    for term, lift in [("treadmill", "treadmill"), ("cycle", "stationary-bike"),
+                       ("rowing", "rowing-machine"), ("elliptical", "elliptical")]:
+        hits = client.get("/api/exercises", params={"q": term}).json()["exercises"]
+        assert lift in [h["id"] for h in hits], term
+    ex = client.get("/api/exercises/treadmill").json()
+    assert ex["measure"] == "duration"
+    assert len(ex["cues"]) == 3

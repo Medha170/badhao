@@ -281,10 +281,14 @@
   // ------------------------------------------------------------ coach
   let coachQuery = "";
 
+  let coachSearchTimer = null;
+
   async function loadCoachList(q = coachQuery) {
     coachQuery = q;
     try {
       const data = await api("/api/exercises" + (q ? `?q=${encodeURIComponent(q)}` : ""));
+      // a slow reply for an older query must not overwrite the newer one
+      if (q !== $("coach-search").value && q !== "") return;
       const list = $("coach-list");
       list.replaceChildren();
       if (data.count === 0) {
@@ -821,7 +825,11 @@
       renderRest();
     });
     $("rest-skip").addEventListener("click", () => stopRest(false));
-    $("coach-search").addEventListener("input", (e) => loadCoachList(e.target.value));
+    $("coach-search").addEventListener("input", (e) => {
+      const q = e.target.value;
+      clearTimeout(coachSearchTimer);
+      coachSearchTimer = setTimeout(() => loadCoachList(q), 250);
+    });
     $("btn-add-lift").addEventListener("click", () => $("form-lift").classList.toggle("hidden"));
     $("form-lift").addEventListener("submit", addLift);
 

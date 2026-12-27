@@ -190,3 +190,14 @@ def test_timed_holds_are_read_in_seconds_and_minutes():
     bare = parse_rules("hollow hold 30", exercises)[0]
     assert bare["duration_seconds"] == 30  # a bare number on a timed lift is seconds
     assert parse_rules("plank 3 sets of 45 seconds", exercises)[0]["sets"] == 3
+
+
+def test_cardio_minutes_become_seconds():
+    from app.seed_data import EXERCISES as SEED
+
+    exercises = [{"id": e["id"], "name": e["name"], "aliases": e.get("aliases", []),
+                  "measure": e.get("measure", "reps")} for e in SEED]
+    s = parse_rules("treadmill 20 minutes", exercises)[0]
+    assert (s["exercise_id"], s["duration_seconds"], s["reps"], s["sets"]) == ("treadmill", 1200, None, 1)
+    s2 = parse_rules("aaj 15 min cycling", exercises)[0]
+    assert (s2["exercise_id"], s2["duration_seconds"]) == ("stationary-bike", 900)
