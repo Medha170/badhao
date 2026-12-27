@@ -50,3 +50,7 @@ class ExerciseIn(BaseModel):
     cues: list[str] = Field(default_factory=list)
     mistake: str = ""
     youtube_query: str = ""
+
+
+class TranslateIn(BaseModel):
+    language_code: str = Field(min_length=2, max_length=10)

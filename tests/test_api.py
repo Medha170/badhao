@@ -216,3 +216,51 @@ def test_library_says_which_lifts_are_timed(client):
     timed = {e["id"] for e in all_ex if e["measure"] == "duration"}
     assert {"plank", "side-plank", "wall-sit", "hollow-hold"} <= timed
     assert next(e for e in all_ex if e["id"] == "barbell-bench-press")["measure"] == "reps"
+
+
+def test_translate_exercise_uses_mayura_and_caches(client, monkeypatch):
+    from app import sarvam
+
+    calls = []
+
+    def fake(text, target, source="en-IN"):
+        calls.append(target)
+        return f"[{target}] {text}"
+
+    monkeypatch.setattr(sarvam, "translate", fake)
+    r = client.post("/api/exercises/barbell-bench-press/translate", json={"language_code": "hi-IN"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["language_code"] == "hi-IN"
+    assert body["cues"][0] == "[hi-IN] Grip just outside shoulder width, wrists stacked over elbows"
+    assert body["mistake"].startswith("[hi-IN]")
+    assert calls == ["hi-IN"] * 4  # three cues + the commonest mistake
+
+    again = client.post("/api/exercises/barbell-bench-press/translate", json={"language_code": "hi-IN"})
+    assert again.json() == body
+    assert len(calls) == 4  # served from the cache the second time
+
+
+def test_translate_to_english_calls_nothing(client, monkeypatch):
+    from app import sarvam
+
+    monkeypatch.setattr(sarvam, "translate", lambda *a, **k: (_ for _ in ()).throw(AssertionError("should not call Mayura")))
+    body = client.post("/api/exercises/plank/translate", json={"language_code": "en-IN"}).json()
+    assert body["cues"][0].startswith("Elbows under the shoulders")
+
+
+def test_translate_rejects_a_language_mayura_does_not_cover(client):
+    r = client.post("/api/exercises/plank/translate", json={"language_code": "fr-FR"})
+    assert r.status_code == 400
+
+
+def test_translate_reports_a_mayura_failure(client, monkeypatch):
+    from app import sarvam
+
+    def boom(*a, **k):
+        raise sarvam.SarvamError(403, "invalid_api_key_error", "bad key")
+
+    monkeypatch.setattr(sarvam, "translate", boom)
+    r = client.post("/api/exercises/lat-pulldown/translate", json={"language_code": "ta-IN"})
+    assert r.status_code == 502
+    assert "Mayura failed" in r.json()["detail"]

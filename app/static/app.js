@@ -3,7 +3,7 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const state = { sessionId: null, exercises: [], restSeconds: 90 };
+  const state = { sessionId: null, exercises: [], restSeconds: 90, lang: "en-IN" };
 
   // ------------------------------------------------------------ helpers
   async function api(path, options = {}) {
@@ -316,64 +316,121 @@
     }
   }
 
+  // the 10 Indian languages Mayura covers, plus English
+  const LANGUAGES = [
+    { code: "en-IN", label: "English" },
+    { code: "hi-IN", label: "हिंदी" },
+    { code: "ta-IN", label: "தமிழ்" },
+    { code: "te-IN", label: "తెలుగు" },
+    { code: "bn-IN", label: "বাংলা" },
+    { code: "mr-IN", label: "मराठी" },
+    { code: "gu-IN", label: "ગુજરાતી" },
+    { code: "kn-IN", label: "ಕನ್ನಡ" },
+    { code: "ml-IN", label: "മലയാളം" },
+    { code: "pa-IN", label: "ਪੰਜਾਬੀ" },
+    { code: "od-IN", label: "ଓଡ଼ିଆ" },
+  ];
+
+  let coachExercise = null;
+
   async function openCoach(id) {
     try {
-      const ex = await api(`/api/exercises/${id}`);
+      coachExercise = await api(`/api/exercises/${id}`);
       $("coach-list").classList.add("hidden");
       $("coach-search").classList.add("hidden");
       $("coach-title").classList.add("hidden");
-
-      const detail = $("coach-detail");
-      detail.classList.remove("hidden");
-      detail.replaceChildren();
-
-      detail.appendChild(el("button", { class: "back-link", text: "← All exercises", onclick: closeCoach }));
-      detail.appendChild(el("h2", { text: ex.name }));
-      detail.appendChild(
-        el("div", { class: "chips" }, [
-          ...ex.primary_muscles.map((m) => el("span", { class: "chip", text: m })),
-          ...ex.secondary_muscles.map((m) => el("span", { class: "chip", text: m })),
-        ])
-      );
-      if (ex.equipment) {
-        detail.appendChild(el("p", { class: "muted small", text: `Equipment: ${ex.equipment}` }));
-      }
-
-      detail.appendChild(el("h3", { text: "How to do it" }));
-      const cues = el("div", { class: "card" });
-      ex.cues.forEach((c, i) => {
-        cues.appendChild(
-          el("div", { class: "cue" }, [
-            el("span", { class: "n", text: String(i + 1) }),
-            el("span", { text: c }),
-          ])
-        );
-      });
-      detail.appendChild(cues);
-
-      detail.appendChild(el("h3", { text: "Commonest mistake" }));
-      detail.appendChild(el("p", { text: ex.mistake }));
-
-      detail.appendChild(
-        el("button", {
-          class: "ghost",
-          text: "Read the cues aloud",
-          onclick: () => speakText(ex.cues.join(". ")),
-        })
-      );
-
-      detail.appendChild(
-        el("a", {
-          class: "video-link",
-          href: ex.youtube_url,
-          target: "_blank",
-          rel: "noopener",
-          text: "▶ Watch the video",
-        })
-      );
+      await renderCoachDetail();
     } catch (e) {
       toast("Could not open that lift: " + e.message);
     }
+  }
+
+  async function setCoachLanguage(code) {
+    state.lang = code;
+    localStorage.setItem("badhao_lang", code);
+    await renderCoachDetail();
+  }
+
+  async function renderCoachDetail() {
+    const ex = coachExercise;
+    if (!ex) return;
+    const lang = state.lang || "en-IN";
+
+    // Mayura: the cues and the commonest mistake in the chosen language
+    let cues = ex.cues;
+    let mistake = ex.mistake;
+    if (lang !== "en-IN") {
+      try {
+        const t = await api(`/api/exercises/${ex.id}/translate`, {
+          method: "POST",
+          body: JSON.stringify({ language_code: lang }),
+        });
+        cues = t.cues;
+        mistake = t.mistake;
+      } catch (e) {
+        toast("Could not translate: " + e.message);
+      }
+    }
+
+    const detail = $("coach-detail");
+    detail.classList.remove("hidden");
+    detail.replaceChildren();
+
+    detail.appendChild(el("button", { class: "back-link", text: "← All exercises", onclick: closeCoach }));
+    detail.appendChild(el("h2", { text: ex.name }));
+    detail.appendChild(
+      el("div", { class: "chips" }, [
+        ...ex.primary_muscles.map((m) => el("span", { class: "chip", text: m })),
+        ...ex.secondary_muscles.map((m) => el("span", { class: "chip", text: m })),
+      ])
+    );
+    if (ex.equipment) {
+      detail.appendChild(el("p", { class: "muted small", text: `Equipment: ${ex.equipment}` }));
+    }
+
+    detail.appendChild(
+      el(
+        "div",
+        { class: "lang-row" },
+        LANGUAGES.map((l) =>
+          el("button", {
+            class: "chip-btn lang-chip" + (l.code === lang ? " on" : ""),
+            text: l.label,
+            onclick: () => setCoachLanguage(l.code),
+          })
+        )
+      )
+    );
+
+    detail.appendChild(el("h3", { text: "How to do it" }));
+    const cuesBox = el("div", { class: "card" });
+    cues.forEach((c, i) => {
+      cuesBox.appendChild(
+        el("div", { class: "cue" }, [el("span", { class: "n", text: String(i + 1) }), el("span", { text: c })])
+      );
+    });
+    detail.appendChild(cuesBox);
+
+    detail.appendChild(el("h3", { text: "Commonest mistake" }));
+    detail.appendChild(el("p", { text: mistake }));
+
+    detail.appendChild(
+      el("button", {
+        class: "ghost",
+        text: "Read the cues aloud",
+        onclick: () => speakText(cues.join(". "), lang),
+      })
+    );
+
+    detail.appendChild(
+      el("a", {
+        class: "video-link",
+        href: ex.youtube_url,
+        target: "_blank",
+        rel: "noopener",
+        text: "▶ Watch the video",
+      })
+    );
   }
 
   function closeCoach() {
@@ -605,10 +662,10 @@
     }
   }
 
-  async function speakText(text) {
+  async function speakText(text, language_code = "en-IN") {
     toast("Speaking…");
     try {
-      const url = await speechUrl(text, "en-IN");
+      const url = await speechUrl(text, language_code);
       await new Audio(url).play();
     } catch (e) {
       toast("Could not speak: " + e.message);
@@ -654,6 +711,7 @@
 
   // ------------------------------------------------------------ boot
   async function boot() {
+    state.lang = localStorage.getItem("badhao_lang") || "en-IN";
     try {
       await loadExercises();
     } catch (e) {

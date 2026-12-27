@@ -1,9 +1,10 @@
 """Thin Sarvam API client for Badhao.
 
-Three calls, one key (SARVAM_API_KEY, sent as `api-subscription-key`):
+Four calls, one key (SARVAM_API_KEY, sent as `api-subscription-key`):
   - Saaras v4  : speech -> text  (POST /speech-to-text, multipart, <= 30 s clips)
   - Bulbul v3  : text -> speech  (POST /text-to-speech, returns base64 wav)
   - Sarvam 105B: chat            (POST /v2/chat/completions)
+  - Mayura v1  : translate       (POST /translate)
 """
 from __future__ import annotations
 
@@ -90,6 +91,21 @@ def chat(messages: list[dict], max_tokens: int = 500, temperature: float = 0.1) 
         return resp.json()["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, ValueError) as exc:  # odd reply shape
         raise SarvamError(resp.status_code, "bad_response", f"Unexpected chat reply: {exc}") from exc
+
+
+def translate(text: str, target_language_code: str, source_language_code: str = "en-IN") -> str:
+    """Mayura v1: one string -> another Indian language (or English)."""
+    payload = {
+        "input": text,
+        "source_language_code": source_language_code,
+        "target_language_code": target_language_code,
+        "model": "mayura:v1",
+    }
+    with httpx.Client(timeout=TIMEOUT) as client:
+        resp = client.post(f"{BASE}/translate", json=payload, headers=_headers())
+    if resp.status_code != 200:
+        _fail(resp)
+    return (resp.json().get("translated_text") or "").strip()
 
 
 def speak(text: str, language_code: str = "en-IN", speaker: str = "shubh") -> bytes:

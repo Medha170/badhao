@@ -20,6 +20,7 @@ At the end of a session it adds up what you did: total weight lifted, personal b
   - **rest timer**: starts after every set (90 s by default, from the profile), −15s / +15s / Skip, and Bulbul counts 10, 9, 8 … in English, then says "Rest over. Ek aur set." 
   - session summary: tonnage, sets, estimated kcal, personal bests, per-exercise breakdown
   - **exercise coach**: search a lift, muscles, 3 form cues, the commonest mistake, a video link, and *Read the cues aloud* (Bulbul v3)
+  - **language picker** (Mayura v1): the cues and the mistake in any of 10 Indian languages, and the read-aloud follows the chosen language
 - **Open library**: 40 seeded lifts, and you can add your own from Coach → *Add a lift* (name, muscles, cues); a new lift is in the dropdown and matched by voice straight away
 - **API**: exercise library, sessions, sets, summary, profile, voice parse, speak
 
@@ -32,8 +33,9 @@ Not built yet: a smart workout plan, the deploy.
 | Saaras v4 — speech to text | `saaras:v4`, `mode=codemix` · `POST /speech-to-text` | `app/sarvam.py` `transcribe()` → `POST /api/voice/parse` | turns a spoken set ("aaj bench press 60 kg, 3 sets of 8") into a transcript |
 | Bulbul v3 — text to speech | `bulbul:v3` · `POST /text-to-speech` | `app/sarvam.py` `speak()` → `POST /api/speak` | reads the form cues aloud, and speaks the rest-timer countdown (10…1) and "Rest over. Ek aur set." |
 | Sarvam 105B — chat | `sarvam-105b` · `POST /v2/chat/completions` | `app/voice.py` `parse_llm()` → `POST /api/voice/parse` | fallback parser: turns a messy voice log into structured sets when the rules parser finds no lift |
+| Mayura v1 — translate | `mayura:v1` · `POST /translate` | `app/sarvam.py` `translate()` → `POST /api/exercises/{id}/translate` | the coach screen's language picker: the three form cues and the commonest mistake in Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi or Odia; Bulbul then reads them in that language |
 
-All three calls sit in `app/sarvam.py` (one httpx client, key in the `api-subscription-key` header).
+All four calls sit in `app/sarvam.py` (one httpx client, key in the `api-subscription-key` header).
 
 ## Stack
 
@@ -50,7 +52,7 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs for the interactive API docs.
 
 ```bash
-pytest -q          # 32 tests, all green
+pytest -q          # 36 tests, all green
 ```
 
 Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
@@ -80,6 +82,7 @@ Notes:
 | GET | `/api/exercises?q=bench` | search the library by name, spoken alias or muscle |
 | GET | `/api/exercises/{id}` | cues, muscles, equipment, video link |
 | POST | `/api/exercises` | add your own lift — searchable and voice-matchable at once |
+| POST | `/api/exercises/{id}/translate` | Mayura: a lift's cues + mistake in one of 10 Indian languages (cached) |
 | POST | `/api/sessions` | start a workout session |
 | GET | `/api/sessions` | recent sessions with sets and tonnage |
 | GET | `/api/sessions/{id}` | one session with its sets |
@@ -138,4 +141,5 @@ profile(key, value)          -- body_weight_kg, rest_seconds
 - [x] Rest timer with a spoken countdown
 - [ ] Smart workout plan from the user's inputs
 - [ ] Login / signup
+- [x] Mayura: cues in 10 Indian languages
 - [ ] Deploy + README + demo video

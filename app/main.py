@@ -19,9 +19,9 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import db, sarvam, summary, voice
-from .schemas import ExerciseIn, ProfileIn, SessionIn, SetIn, SpeakIn
+from .schemas import ExerciseIn, ProfileIn, SessionIn, SetIn, SpeakIn, TranslateIn
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -320,6 +320,50 @@ def update_profile(body: ProfileIn, conn: sqlite3.Connection = Depends(get_conn)
 def root():
     """The phone UI. The JSON API lives under /api/*; docs at /docs."""
     return FileResponse(STATIC_DIR / "index.html")
+
+
+# ------------------------------------------------------------------ translate (Mayura)
+# The 10 Indian languages Mayura v1 covers, plus English.
+MAYURA_LANGUAGES = {
+    "en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
+    "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN",
+}
+_TRANSLATION_CACHE: dict[str, dict] = {}
+_TRANSLATION_CACHE_MAX = 400
+
+
+@app.post("/api/exercises/{exercise_id}/translate")
+def translate_exercise(
+    exercise_id: str,
+    body: TranslateIn,
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    """Mayura: a lift's three cues and its commonest mistake in an Indian language."""
+    ex = db.exercise_from_row(_exercise_or_404(conn, exercise_id))
+    lang = body.language_code
+    if lang not in MAYURA_LANGUAGES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported language '{lang}'. Pick one of: {', '.join(sorted(MAYURA_LANGUAGES))}",
+        )
+    if lang == "en-IN":
+        return {"language_code": lang, "cues": ex["cues"], "mistake": ex["mistake"]}
+
+    key = f"{exercise_id}|{lang}"
+    if key in _TRANSLATION_CACHE:
+        return _TRANSLATION_CACHE[key]
+    try:
+        cues = [sarvam.translate(c, lang) for c in ex["cues"]]
+        mistake = sarvam.translate(ex["mistake"], lang) if ex["mistake"] else ""
+    except sarvam.SarvamError as e:
+        raise HTTPException(
+            status_code=502, detail=f"Mayura failed ({e.status} {e.code}): {e.message}"
+        )
+    out = {"language_code": lang, "cues": cues, "mistake": mistake}
+    if len(_TRANSLATION_CACHE) >= _TRANSLATION_CACHE_MAX:
+        _TRANSLATION_CACHE.clear()
+    _TRANSLATION_CACHE[key] = out
+    return out
 
 
 # ------------------------------------------------------------------ voice
