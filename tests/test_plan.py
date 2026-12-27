@@ -99,3 +99,76 @@ def test_a_failed_override_keeps_the_rule(client, monkeypatch):
     }).json()
     assert p["level"] == "beginner"
     assert p["level_source"] == "rules"
+
+
+# ------------------------------------------------------------------ substep 2: the week
+def test_plan_needs_the_profile_details_first(client):
+    assert client.get("/api/plan").status_code == 400
+
+
+def _save(client, **kw):
+    body = {"age": 22, "height_cm": 165, "body_weight_kg": 58, "goal": "muscle_gain",
+            "days_per_week": 4, "experience_months": 3}
+    body.update(kw)
+    return client.put("/api/profile", json=body).json()
+
+
+def test_plan_is_a_week_in_the_right_order(client):
+    _save(client)
+    p = client.get("/api/plan").json()
+    assert p["level"] == "beginner" and p["days_per_week"] == 4
+    assert len(p["days"]) == 4
+    assert [d["focus"] for d in p["days"]] == ["upper", "lower", "upper", "lower"]
+    assert [d["title"] for d in p["days"]] == [
+        "Upper body A", "Lower body A", "Upper body B", "Lower body B"]
+
+    day = p["days"][0]
+    assert len(day["warmup"]) == 3 and len(day["main"]) == 3
+    assert len(day["core"]) == 2 and len(day["cooldown"]) == 3
+    assert day["cardio"]["duration_min"] == 5
+    assert day["main"][0]["sets"] == 3 and day["main"][0]["reps"] == 12
+    assert day["estimated_min"] > 20
+    # nothing repeats inside a day
+    names = [x["name"] for x in day["warmup"] + day["main"] + day["core"] + day["cooldown"]]
+    assert len(names) == len(set(names))
+
+
+def test_the_level_sets_the_load(client):
+    _save(client, experience_months=3)
+    beginner = client.get("/api/plan").json()
+    _save(client, experience_months=30)
+    advanced = client.get("/api/plan").json()
+    assert len(beginner["days"][0]["main"]) == 3
+    assert len(advanced["days"][0]["main"]) == 5
+    assert advanced["days"][0]["main"][0]["sets"] == 4
+
+
+def test_a_beginner_gets_no_advanced_lifts(client):
+    _save(client, experience_months=2, days_per_week=3)
+    p = client.get("/api/plan").json()
+    names = {m["name"] for d in p["days"] for m in d["main"]}
+    assert "Deadlift" not in " ".join(names)
+    assert "Pull-Up" not in names
+    assert "Barbell Back Squat" not in names
+
+
+def test_the_goal_nudges_cardio_and_rest(client):
+    _save(client, goal="fat_loss")
+    fat = client.get("/api/plan").json()
+    _save(client, goal="strength")
+    strength = client.get("/api/plan").json()
+    _save(client, goal="muscle_gain")
+    muscle = client.get("/api/plan").json()
+    assert fat["cardio_min"] > muscle["cardio_min"]
+    assert strength["rest_seconds"] > fat["rest_seconds"]
+    assert strength["reps"] < muscle["reps"]
+
+
+def test_five_days_include_a_core_day(client):
+    _save(client, days_per_week=5)
+    p = client.get("/api/plan").json()
+    assert [d["focus"] for d in p["days"]] == ["push", "pull", "legs", "upper", "core"]
+    core_day = p["days"][4]
+    assert core_day["core"] == []           # the whole day is core work
+    assert all(m["pattern"] == "core" for m in core_day["main"])
+    assert core_day["cardio"]["duration_min"] > p["days"][0]["cardio"]["duration_min"]

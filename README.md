@@ -21,8 +21,10 @@ At the end of a session it adds up what you did: total weight lifted, personal b
   - session summary: tonnage, sets, estimated kcal, personal bests, per-exercise breakdown
   - **exercise coach**: search a lift (debounced — one request per pause, not per keystroke), muscles, 3 form cues, the commonest mistake, a video link, and *Read the cues aloud* (Bulbul v3)
   - **language picker** (Mayura v1): the cues and the mistake in any of 10 Indian languages, and the read-aloud follows the chosen language
-- **Plan tab — substep 1 of the smart plan**: age, height, weight, goal, days per week and months of experience → a level (**beginner / intermediate / advanced**) with the reason shown. Rules decide; Sarvam 105B can override the level with its own reason when it sees one.
-- **Open library**: 49 seeded lifts, and you can add your own from Coach → *Add a lift* (name, muscles, cues); a new lift is in the dropdown and matched by voice straight away
+- **Plan tab — the smart plan**
+  - *substep 1*: age, height, weight, goal, days per week and months of experience → a level (**beginner / intermediate / advanced**) with the reason shown. Rules decide; Sarvam 105B can override the level with its own reason when it sees one.
+  - *substep 2*: the week, built from the library — **warm-up stretches → cardio → main lifts → core → cool-down**. The level sets how many main lifts, sets and reps; the goal nudges cardio time, rest and reps; days per week picks the split (full body, upper/lower, push/pull/legs, a core day on 5). No lift repeats inside a session, and the week rotates through the library.
+- **Open library**: 61 seeded exercises (49 lifts, 6 cardio machines, 12 stretches), and you can add your own from Coach → *Add a lift* (name, muscles, cues); a new lift is in the dropdown and matched by voice straight away
 - **API**: exercise library, sessions, sets, summary, profile, voice parse, speak
 
 Not built yet: a smart workout plan, the deploy.
@@ -53,7 +55,7 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs for the interactive API docs.
 
 ```bash
-pytest -q          # 46 tests, all green
+pytest -q          # 52 tests, all green
 ```
 
 Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
@@ -69,7 +71,7 @@ Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow brows
 
 Notes:
 - A free instance sleeps when idle; the first visit after a nap takes a little while to wake.
-- On the free plan the disk is ephemeral: the SQLite file is rebuilt and reseeded (49 lifts) whenever the service restarts, so logged sessions do not survive a restart. Fine for a demo.
+- On the free plan the disk is ephemeral: the SQLite file is rebuilt and reseeded (61 exercises) whenever the service restarts, so logged sessions do not survive a restart. Fine for a demo.
 - `Dockerfile` is in the repo if you would rather use Hugging Face Spaces, Fly or Railway.
 
 ## API
@@ -84,6 +86,7 @@ Notes:
 | GET | `/api/exercises/{id}` | cues, muscles, equipment, video link |
 | POST | `/api/exercises` | add your own lift — searchable and voice-matchable at once |
 | POST | `/api/exercises/{id}/translate` | Mayura: a lift's cues + mistake in one of 10 Indian languages (cached) |
+| GET | `/api/plan` | the week's sessions for this profile (warm-up → cardio → main → core → cool-down) |
 | POST | `/api/sessions` | start a workout session |
 | GET | `/api/sessions` | recent sessions with sets and tonnage |
 | GET | `/api/sessions/{id}` | one session with its sets |
@@ -111,7 +114,10 @@ curl -s -X POST localhost:8000/api/sessions/$SID/finish
 
 ```
 exercise(id, name, aliases[], primary_muscles[], secondary_muscles[], equipment,
-         cues[3], mistake, youtube_query, youtube_id, measure)   -- measure: reps | duration
+         cues[3], mistake, youtube_query, youtube_id, measure,   -- measure: reps | duration
+         kind, pattern, min_level, phase)   -- kind: lift | stretch | cardio; pattern: push, pull, squat,
+                                            -- hinge, core, arms, shoulders, calves, carry;
+                                            -- min_level 1-3; phase for stretches: warmup | cooldown
 
 session(id, started_at, ended_at, note)
 
@@ -142,7 +148,9 @@ profile(key, value)          -- body_weight_kg, rest_seconds, age, height_cm, go
 - [x] Exercise coach: 3 cues read aloud by Bulbul v3
 - [x] Rest timer with a spoken countdown
 - [x] Smart workout plan, substep 1: profile inputs → level (rules + 105B override)
-- [ ] Smart workout plan, substep 2: build the session from the library (stretches → cardio → main → core → cool-down)
+- [x] Smart workout plan, substep 2: build the week from the library (stretches → cardio → main → core → cool-down)
+- [ ] Smart workout plan, substep 3: swap an exercise that is too hard or too easy
+- [ ] Smart workout plan, substep 4: spoken "next up" and a flexible focus (arms instead of legs)
 - [ ] Login / signup
 - [x] Mayura: cues in 10 Indian languages
 - [ ] Deploy + README + demo video

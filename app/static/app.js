@@ -507,11 +507,80 @@
     if (p.goal) $("plan-goal").value = p.goal;
   }
 
+
+  function planRow(name, detail) {
+    return el("div", { class: "plan-row" }, [
+      el("span", { text: name }),
+      el("span", { class: "muted small", text: detail }),
+    ]);
+  }
+
+  const setDetail = (x) => (x.reps != null ? `${x.reps} reps` : `${x.duration_seconds} s`);
+
+  function renderPlan(p) {
+    const box = $("plan-week");
+    box.replaceChildren();
+    box.appendChild(el("h3", { text: "Your week" }));
+    box.appendChild(
+      el("p", {
+        class: "muted small",
+        text:
+          `${p.goal.replace("_", " ")} · ${p.reps} reps per main set · rest ${p.rest_seconds} s · ` +
+          `cardio ${p.cardio_min} min`,
+      })
+    );
+
+    for (const d of p.days) {
+      const card = el("div", { class: "card" });
+      card.appendChild(
+        el("div", { class: "row-between" }, [
+          el("strong", { text: `Day ${d.day} · ${d.title}` }),
+          el("span", { class: "muted small", text: `≈ ${d.estimated_min} min` }),
+        ])
+      );
+
+      const section = (title, rows) => {
+        if (!rows.length) return;
+        card.appendChild(el("div", { class: "plan-section-title", text: title }));
+        rows.forEach((r) => card.appendChild(r));
+      };
+
+      section("Warm-up", d.warmup.map((w) => planRow(w.name, `${w.duration_seconds} s`)));
+      if (d.cardio) section("Cardio", [planRow(d.cardio.name, `${d.cardio.duration_min} min`)]);
+      section(
+        "Main",
+        d.main.map((m) => planRow(m.name, `${m.sets} × ${setDetail(m)} · rest ${m.rest_seconds} s`))
+      );
+      section("Core", d.core.map((c) => planRow(c.name, `${c.sets} × ${setDetail(c)}`)));
+      section("Cool-down", d.cooldown.map((w) => planRow(w.name, `${w.duration_seconds} s`)));
+
+      box.appendChild(card);
+    }
+  }
+
+  async function loadPlanWeek() {
+    try {
+      const p = await api("/api/plan");
+      renderPlan(p);
+    } catch (e) {
+      $("plan-week").replaceChildren(
+        el("p", { class: "muted small", text: "Save your details above and your week appears here." })
+      );
+    }
+  }
+
   async function loadPlan() {
     try {
       const p = await api("/api/profile");
       fillPlanForm(p);
       renderLevel(p);
+      if (p.level) {
+        await loadPlanWeek();
+      } else {
+        $("plan-week").replaceChildren(
+          el("p", { class: "muted small", text: "Save your details above and your week appears here." })
+        );
+      }
     } catch (e) {
       toast("Could not load your details: " + e.message);
     }
@@ -538,6 +607,7 @@
     try {
       const p = await api("/api/profile", { method: "PUT", body: JSON.stringify(body) });
       renderLevel(p);
+      await loadPlanWeek();
       toast("Saved — level: " + (p.level || "—"));
     } catch (e) {
       toast("Could not save: " + e.message);

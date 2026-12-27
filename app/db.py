@@ -20,7 +20,11 @@ CREATE TABLE IF NOT EXISTS exercises (
     mistake           TEXT NOT NULL DEFAULT '',
     youtube_query     TEXT NOT NULL DEFAULT '',
     youtube_id        TEXT,
-    measure           TEXT NOT NULL DEFAULT 'reps'   -- 'reps' or 'duration' (plank, holds)
+    measure           TEXT NOT NULL DEFAULT 'reps',  -- 'reps' or 'duration' (plank, holds)
+    kind              TEXT NOT NULL DEFAULT 'lift',  -- 'lift' | 'stretch' | 'cardio'
+    pattern           TEXT NOT NULL DEFAULT '',      -- push, pull, squat, hinge, core, arms, shoulders, calves, carry
+    min_level         INTEGER NOT NULL DEFAULT 1,    -- 1 beginner-friendly, 2 intermediate, 3 advanced
+    phase             TEXT NOT NULL DEFAULT ''       -- for stretches: 'warmup' | 'cooldown'
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -74,8 +78,17 @@ def _columns(conn: sqlite3.Connection, table: str) -> dict:
 
 def _migrate(conn: sqlite3.Connection) -> None:
     """Bring a database created by v1 up to the timed-set schema."""
-    if "measure" not in _columns(conn, "exercises"):
+    ex_cols = _columns(conn, "exercises")
+    if "measure" not in ex_cols:
         conn.execute("ALTER TABLE exercises ADD COLUMN measure TEXT NOT NULL DEFAULT 'reps'")
+    for column, ddl in (
+        ("kind", "TEXT NOT NULL DEFAULT 'lift'"),
+        ("pattern", "TEXT NOT NULL DEFAULT ''"),
+        ("min_level", "INTEGER NOT NULL DEFAULT 1"),
+        ("phase", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if column not in ex_cols:
+            conn.execute(f"ALTER TABLE exercises ADD COLUMN {column} {ddl}")
 
     set_cols = _columns(conn, "sets")
     if "duration_seconds" not in set_cols or set_cols["reps"]["notnull"] == 1:
@@ -117,36 +130,43 @@ def init_db(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _tags(e: dict) -> tuple[str, str, int, str]:
+    """(kind, pattern, min_level, phase) for a seed exercise."""
+    from .seed_data import TAGS
+
+    if e.get("kind"):
+        return (e["kind"], e.get("pattern", ""), e.get("min_level", 1), e.get("phase", ""))
+    pattern, level = TAGS.get(e["id"], ("", 1))
+    kind = "cardio" if pattern == "cardio" else "lift"
+    return (kind, pattern, level, "")
+
+
 def seed_exercises(conn: sqlite3.Connection) -> int:
     from .seed_data import EXERCISES
 
-    rows = [
-        (
-            e["id"],
-            e["name"],
-            json.dumps(e.get("aliases", [])),
-            json.dumps(e.get("primary", [])),
-            json.dumps(e.get("secondary", [])),
-            e.get("equipment", ""),
-            json.dumps(e.get("cues", [])),
-            e.get("mistake", ""),
-            e.get("youtube_query", ""),
-            e.get("youtube_id"),
-            e.get("measure", "reps"),
-        )
-        for e in EXERCISES
-    ]
+    rows = []
+    for e in EXERCISES:
+        kind, pattern, level, phase = _tags(e)
+        rows.append((
+            e["id"], e["name"], json.dumps(e.get("aliases", [])),
+            json.dumps(e.get("primary", [])), json.dumps(e.get("secondary", [])),
+            e.get("equipment", ""), json.dumps(e.get("cues", [])), e.get("mistake", ""),
+            e.get("youtube_query", ""), e.get("youtube_id"), e.get("measure", "reps"),
+            kind, pattern, level, phase,
+        ))
     conn.executemany(
         """INSERT OR IGNORE INTO exercises
            (id, name, aliases, primary_muscles, secondary_muscles, equipment,
-            cues, mistake, youtube_query, youtube_id, measure)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            cues, mistake, youtube_query, youtube_id, measure,
+            kind, pattern, min_level, phase)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         rows,
     )
-    # lifts that became timed after a row already existed (plank, wall sit ...)
+    # rows that already existed keep their data but take the seed's tags
     conn.executemany(
-        "UPDATE exercises SET measure = ? WHERE id = ? AND measure != ?",
-        [(e.get("measure", "reps"), e["id"], e.get("measure", "reps")) for e in EXERCISES],
+        """UPDATE exercises SET measure = ?, kind = ?, pattern = ?, min_level = ?, phase = ?
+           WHERE id = ?""",
+        [(r[10], r[11], r[12], r[13], r[14], r[0]) for r in rows],
     )
     conn.commit()
     return len(rows)
@@ -172,6 +192,10 @@ def exercise_from_row(row: sqlite3.Row) -> dict:
         "cues": json.loads(row["cues"]),
         "mistake": row["mistake"],
         "measure": row["measure"],
+        "kind": row["kind"],
+        "pattern": row["pattern"],
+        "min_level": row["min_level"],
+        "phase": row["phase"],
         "youtube_url": youtube_url(row["youtube_query"], row["youtube_id"]),
     }
 

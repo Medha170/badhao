@@ -90,3 +90,202 @@ def level_override(profile: dict, rule: dict) -> dict | None:
     if level in LEVELS and level != rule["level"] and reason:
         return {"level": level, "reason": reason}
     return None
+
+
+# =====================================================================
+# Substep 2: turn the level + goal into a week of sessions.
+# Order of a session: warm-up stretches -> cardio -> main lifts -> core -> cool-down stretches
+# =====================================================================
+
+LEVEL_NUM = {"beginner": 1, "intermediate": 2, "advanced": 3}
+
+# how much work a level can take: main lifts, sets, base reps, rest, hold seconds
+LEVEL_SHAPE = {
+    "beginner": {"main": 3, "sets": 3, "reps": 12, "rest": 90, "hold": 30},
+    "intermediate": {"main": 4, "sets": 3, "reps": 10, "rest": 75, "hold": 45},
+    "advanced": {"main": 5, "sets": 4, "reps": 8, "rest": 90, "hold": 60},
+}
+
+# the goal nudges cardio time, rest and reps
+GOAL_TWEAK = {
+    "fat_loss": {"cardio_min": 12, "rest": -15, "reps": 2},
+    "muscle_gain": {"cardio_min": 5, "rest": 0, "reps": 0},
+    "strength": {"cardio_min": 5, "rest": 30, "reps": -4},
+    "general_fitness": {"cardio_min": 8, "rest": 0, "reps": 0},
+    "endurance": {"cardio_min": 15, "rest": -30, "reps": 6},
+}
+
+# which kind of day each day of the week is, by how many days you train
+SPLITS = {
+    1: ["full"],
+    2: ["full", "full"],
+    3: ["full", "full", "full"],
+    4: ["upper", "lower", "upper", "lower"],
+    5: ["push", "pull", "legs", "upper", "core"],
+    6: ["push", "pull", "legs", "push", "pull", "legs"],
+    7: ["push", "pull", "legs", "upper", "lower", "core", "full"],
+}
+
+# day type -> (title, movement patterns in order; the level's count is taken from the front)
+DAY_TEMPLATES = {
+    "full": ("Full body", ["squat", "push", "hinge", "pull", "shoulders", "arms", "calves"]),
+    "upper": ("Upper body", ["push", "pull", "push", "pull", "shoulders", "arms"]),
+    "lower": ("Lower body", ["squat", "hinge", "squat", "hinge", "calves", "squat"]),
+    "push": ("Push day", ["push", "push", "push", "shoulders", "arms", "arms"]),
+    "pull": ("Pull day", ["pull", "pull", "pull", "pull", "arms", "shoulders"]),
+    "legs": ("Leg day", ["squat", "hinge", "squat", "hinge", "calves", "squat"]),
+    "core": ("Core day", ["core", "core", "core", "core", "core", "core"]),
+}
+
+WARMUP_COUNT = 3
+COOLDOWN_COUNT = 3
+CORE_PER_DAY = 2
+
+
+def _pick(exercises, kind, pattern, level_num, counts, offset, phase=None, today=None, strict=False):
+    """Choose one exercise for a slot: right kind, allowed at this level, used least so far."""
+    cands = [
+        e for e in exercises
+        if e["kind"] == kind
+        and (pattern is None or e["pattern"] == pattern)
+        and (phase is None or e["phase"] == phase)
+    ]
+    if kind == "lift":
+        allowed = [e for e in cands if e["min_level"] <= level_num] or cands
+    else:
+        allowed = cands
+    if not allowed:
+        return None
+
+    allowed.sort(key=lambda e: e["id"])
+    least = min(counts.get(e["id"], 0) for e in allowed)
+    pool = [e for e in allowed if counts.get(e["id"], 0) == least]
+    if today:  # never the same lift twice in one session
+        fresh = [e for e in pool if e["id"] not in today]
+        if strict and not fresh:
+            return None
+        pool = fresh or pool
+    return pool[offset % len(pool)]
+
+
+def _core_item(ex: dict, sets: int, reps: int, hold: int) -> dict:
+    item = {"exercise_id": ex["id"], "name": ex["name"], "sets": sets}
+    if ex["measure"] == "duration":
+        item["duration_seconds"] = hold
+    else:
+        item["reps"] = reps
+    return item
+
+
+def build_plan(profile: dict, exercises: list[dict]) -> dict:
+    """A week of sessions for this profile: warm-up -> cardio -> main -> core -> cool-down."""
+    level = profile.get("level") or "beginner"
+    goal = profile.get("goal") or "general_fitness"
+    days = max(1, min(7, int(profile.get("days_per_week") or 3)))
+
+    shape = LEVEL_SHAPE.get(level, LEVEL_SHAPE["beginner"])
+    tweak = GOAL_TWEAK.get(goal, GOAL_TWEAK["general_fitness"])
+    reps = max(5, shape["reps"] + tweak["reps"])
+    rest = max(30, shape["rest"] + tweak["rest"])
+    cardio_min = tweak["cardio_min"]
+    level_num = LEVEL_NUM.get(level, 1)
+
+    counts: dict[str, int] = {}   # how often each exercise is used this week
+    out_days = []
+    split = SPLITS[days]
+    seen: dict[str, int] = {}
+
+    for i, focus in enumerate(split):
+        title, patterns = DAY_TEMPLATES[focus]
+        day_cardio = cardio_min + (8 if focus == "core" else 0)
+        today: set[str] = set()
+
+        def take(kind, pattern, offset, phase=None, strict=False):
+            ex = _pick(exercises, kind, pattern, level_num, counts, offset,
+                       phase=phase, today=today, strict=strict)
+            if ex:
+                counts[ex["id"]] = counts.get(ex["id"], 0) + 1
+                today.add(ex["id"])
+            return ex
+
+        # "Upper body A", "Upper body B" when the same day comes twice in a week
+        seen[focus] = seen.get(focus, 0) + 1
+        if split.count(focus) > 1:
+            title = f"{title} {chr(64 + seen[focus])}"
+
+        warmup = []
+        for k in range(WARMUP_COUNT):
+            ex = take("stretch", None, i + k, phase="warmup")
+            if ex:
+                warmup.append({"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": 30, "sets": 1})
+
+        cardio_ex = take("cardio", None, i)
+        cardio = None
+        if cardio_ex:
+            cardio = {"exercise_id": cardio_ex["id"], "name": cardio_ex["name"], "duration_min": day_cardio}
+
+        main, core = [], []
+
+        if focus == "core":
+            # the whole day is core work — no separate core block on top of it
+            for k in range(shape["main"] + 1):
+                ex = take("lift", "core", i + k, strict=True)
+                if ex is None:
+                    break
+                item = _core_item(ex, sets=shape["sets"], reps=reps, hold=shape["hold"])
+                item.update({"pattern": "core", "rest_seconds": rest})
+                main.append(item)
+        else:
+            for k, pattern in enumerate(patterns[: shape["main"]]):
+                ex = take("lift", pattern, i + k)
+                if ex is None:
+                    continue
+                item = {"exercise_id": ex["id"], "name": ex["name"], "pattern": pattern, "sets": shape["sets"]}
+                if ex["measure"] == "duration":  # a hold used as a main lift, e.g. wall sit
+                    item["duration_seconds"] = shape["hold"]
+                else:
+                    item["reps"] = reps
+                item["rest_seconds"] = rest
+                main.append(item)
+
+            for k in range(CORE_PER_DAY):
+                ex = take("lift", "core", i + k)
+                if ex is None:
+                    continue
+                core.append(_core_item(ex, sets=3, reps=max(8, reps - 2), hold=shape["hold"]))
+
+        cooldown = []
+        for k in range(COOLDOWN_COUNT):
+            ex = take("stretch", None, i + k, phase="cooldown")
+            if ex:
+                cooldown.append({"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": 30, "sets": 1})
+
+        minutes = 1.5 + day_cardio + 1.5
+        for m in main:
+            work = m.get("duration_seconds", m.get("reps", 10) * 4)
+            minutes += m["sets"] * (work + m["rest_seconds"]) / 60
+        for c in core:
+            work = c.get("duration_seconds", c.get("reps", 10) * 4)
+            minutes += c["sets"] * (work + 45) / 60
+
+        out_days.append({
+            "day": i + 1,
+            "focus": focus,
+            "title": title,
+            "estimated_min": round(minutes),
+            "warmup": warmup,
+            "cardio": cardio,
+            "main": main,
+            "core": core,
+            "cooldown": cooldown,
+        })
+
+    return {
+        "level": level,
+        "goal": goal,
+        "days_per_week": days,
+        "reps": reps,
+        "rest_seconds": rest,
+        "cardio_min": cardio_min,
+        "days": out_days,
+    }

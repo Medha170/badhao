@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from . import db, plan, sarvam, summary, voice
 from .schemas import ExerciseIn, ProfileIn, SessionIn, SetIn, SpeakIn, TranslateIn
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -379,6 +379,19 @@ def translate_exercise(
         _TRANSLATION_CACHE.clear()
     _TRANSLATION_CACHE[key] = out
     return out
+
+
+@app.get("/api/plan")
+def get_plan(conn: sqlite3.Connection = Depends(get_conn)):
+    """Substep 2: the week of sessions for this profile (warm-up, cardio, main, core, cool-down)."""
+    profile = db.get_profile(conn)
+    if profile["level"] is None or profile["days_per_week"] is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Save your details in the Plan tab first (age, days per week, experience).",
+        )
+    exercises = [db.exercise_from_row(r) for r in conn.execute("SELECT * FROM exercises")]
+    return plan.build_plan(profile, exercises)
 
 
 # ------------------------------------------------------------------ voice
