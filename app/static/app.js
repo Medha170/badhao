@@ -514,11 +514,78 @@
   }
 
 
-  function planRow(name, detail) {
-    return el("div", { class: "plan-row" }, [
+  function planRow(name, detail, exerciseId) {
+    const row = el("div", { class: "plan-row" }, [
       el("span", { text: name }),
       el("span", { class: "muted small", text: detail }),
     ]);
+    if (exerciseId) {
+      row.appendChild(
+        el("button", {
+          class: "swap-btn",
+          text: "swap",
+          title: "Swap this exercise",
+          onclick: () => openSwap(row, exerciseId),
+        })
+      );
+    }
+    return row;
+  }
+
+  // substep 3: "too hard" / "too easy" → pick another lift of the same movement
+  function openSwap(row, exerciseId) {
+    const next = row.nextElementSibling;
+    if (next && next.classList.contains("swap-panel")) {
+      next.remove();
+      return;
+    }
+    const panel = el("div", { class: "swap-panel" }, [
+      el("span", { class: "muted small", text: "Swap:" }),
+      el("button", { class: "chip-btn", text: "Too hard", onclick: () => showAlternatives(panel, exerciseId, "easier") }),
+      el("button", { class: "chip-btn", text: "Too easy", onclick: () => showAlternatives(panel, exerciseId, "harder") }),
+    ]);
+    row.after(panel);
+  }
+
+  async function showAlternatives(panel, exerciseId, direction) {
+    try {
+      const data = await api(`/api/exercises/${exerciseId}/alternatives?direction=${direction}`);
+      panel.replaceChildren(el("span", { class: "muted small", text: direction === "easier" ? "Easier:" : "Harder:" }));
+      if (!data.options.length) {
+        panel.appendChild(el("span", { class: "muted small", text: "nothing to swap in" }));
+        return;
+      }
+      for (const o of data.options) {
+        panel.appendChild(
+          el("button", { class: "chip-btn alt", text: o.name, onclick: () => applySwap(exerciseId, o.exercise_id) })
+        );
+      }
+    } catch (e) {
+      toast("Could not load alternatives: " + e.message);
+    }
+  }
+
+  async function applySwap(exerciseId, replacementId) {
+    try {
+      await api("/api/plan/swap", {
+        method: "POST",
+        body: JSON.stringify({ exercise_id: exerciseId, replacement_id: replacementId }),
+      });
+      toast("Swapped");
+      await loadPlanWeek();
+    } catch (e) {
+      toast("Could not swap: " + e.message);
+    }
+  }
+
+  async function resetSwaps() {
+    try {
+      await api("/api/plan/swaps", { method: "DELETE" });
+      toast("Swaps cleared");
+      await loadPlanWeek();
+    } catch (e) {
+      toast("Could not clear swaps: " + e.message);
+    }
   }
 
   const setDetail = (x) => (x.reps != null ? `${x.reps} reps` : `${x.duration_seconds} s`);
@@ -535,6 +602,11 @@
           `cardio ${p.cardio_min} min`,
       })
     );
+    if (p.swaps && Object.keys(p.swaps).length) {
+      box.appendChild(
+        el("button", { class: "ghost small-btn", text: "Reset swaps", onclick: resetSwaps })
+      );
+    }
 
     for (const d of p.days) {
       const card = el("div", { class: "card" });
@@ -555,9 +627,14 @@
       if (d.cardio) section("Cardio", [planRow(d.cardio.name, `${d.cardio.duration_min} min`)]);
       section(
         "Main",
-        d.main.map((m) => planRow(m.name, `${m.sets} × ${setDetail(m)} · rest ${m.rest_seconds} s`))
+        d.main.map((m) =>
+          planRow(m.name, `${m.sets} × ${setDetail(m)} · rest ${m.rest_seconds} s`, m.exercise_id)
+        )
       );
-      section("Core", d.core.map((c) => planRow(c.name, `${c.sets} × ${setDetail(c)}`)));
+      section(
+        "Core",
+        d.core.map((c) => planRow(c.name, `${c.sets} × ${setDetail(c)}`, c.exercise_id))
+      );
       section("Cool-down", d.cooldown.map((w) => planRow(w.name, `${w.duration_seconds} s`)));
 
       box.appendChild(card);

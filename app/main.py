@@ -19,9 +19,9 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import db, plan, sarvam, summary, voice
-from .schemas import ExerciseIn, ProfileIn, SessionIn, SetIn, SpeakIn, TranslateIn
+from .schemas import ExerciseIn, ProfileIn, SessionIn, SetIn, SpeakIn, SwapIn, TranslateIn
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -381,17 +381,76 @@ def translate_exercise(
     return out
 
 
+def _plan_swaps(conn: sqlite3.Connection) -> dict:
+    """The user's swaps: {original exercise id: replacement id}."""
+    row = conn.execute("SELECT value FROM profile WHERE key = 'plan_swaps'").fetchone()
+    if row is None or not row["value"]:
+        return {}
+    try:
+        data = json.loads(row["value"])
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _all_exercises(conn: sqlite3.Connection) -> list[dict]:
+    return [db.exercise_from_row(r) for r in conn.execute("SELECT * FROM exercises")]
+
+
 @app.get("/api/plan")
 def get_plan(conn: sqlite3.Connection = Depends(get_conn)):
-    """Substep 2: the week of sessions for this profile (warm-up, cardio, main, core, cool-down)."""
+    """Substep 2 + 3: the week for this profile, with the user's swaps applied."""
     profile = db.get_profile(conn)
     if profile["level"] is None or profile["days_per_week"] is None:
         raise HTTPException(
             status_code=400,
             detail="Save your details in the Plan tab first (age, days per week, experience).",
         )
-    exercises = [db.exercise_from_row(r) for r in conn.execute("SELECT * FROM exercises")]
-    return plan.build_plan(profile, exercises)
+    swaps = _plan_swaps(conn)
+    plan_data = plan.build_plan(profile, _all_exercises(conn), swaps)
+    plan_data["swaps"] = swaps
+    return plan_data
+
+
+@app.get("/api/exercises/{exercise_id}/alternatives")
+def exercise_alternatives(
+    exercise_id: str,
+    direction: str = Query(default="easier", pattern="^(easier|harder)$"),
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    """Substep 3: same-pattern lifts that are easier or harder than this one."""
+    _exercise_or_404(conn, exercise_id)
+    options = plan.alternatives(_all_exercises(conn), exercise_id, direction)
+    return {"exercise_id": exercise_id, "direction": direction, "options": options}
+
+
+@app.post("/api/plan/swap")
+def swap_plan_exercise(body: SwapIn, conn: sqlite3.Connection = Depends(get_conn)):
+    """Remember a swap ("too hard" / "too easy") and return the rebuilt week."""
+    ex = db.exercise_from_row(_exercise_or_404(conn, body.exercise_id))
+    rep = db.exercise_from_row(_exercise_or_404(conn, body.replacement_id))
+    if ex["id"] == rep["id"]:
+        raise HTTPException(status_code=400, detail="Pick a different lift to swap in")
+    if ex["pattern"] != rep["pattern"]:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Swap within the same movement: {ex['name']} is '{ex['pattern']}', "
+                   f"{rep['name']} is '{rep['pattern']}'",
+        )
+    swaps = _plan_swaps(conn)
+    swaps[ex["id"]] = rep["id"]
+    db.set_profile(conn, "plan_swaps", json.dumps(swaps))
+    conn.commit()
+    return get_plan(conn)
+
+
+@app.delete("/api/plan/swaps")
+def clear_plan_swaps(conn: sqlite3.Connection = Depends(get_conn)):
+    """Undo every swap and return the rebuilt week."""
+    db.set_profile(conn, "plan_swaps", "")
+    conn.commit()
+    return get_plan(conn)
+
 
 
 # ------------------------------------------------------------------ voice

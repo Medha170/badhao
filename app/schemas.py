@@ -60,3 +60,8 @@ class ExerciseIn(BaseModel):
 
 class TranslateIn(BaseModel):
     language_code: str = Field(min_length=2, max_length=10)
+
+
+class SwapIn(BaseModel):
+    exercise_id: str
+    replacement_id: str

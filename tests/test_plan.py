@@ -206,3 +206,72 @@ def test_push_ups_come_back_once_she_is_intermediate(client):
 def test_the_plan_echoes_the_gender_it_used(client):
     _save(client, gender="female")
     assert client.get("/api/plan").json()["gender"] == "female"
+
+
+# ------------------------------------------------------------------ substep 3: swaps
+def test_alternatives_are_same_pattern_and_the_right_direction(client):
+    _save(client)
+    easier = client.get("/api/exercises/barbell-bench-press/alternatives",
+                        params={"direction": "easier"}).json()["options"]
+    assert easier and all(o["min_level"] < 2 for o in easier)
+    assert "chest-press-machine" in [o["exercise_id"] for o in easier]
+
+    harder = client.get("/api/exercises/dumbbell-bench-press/alternatives",
+                        params={"direction": "harder"}).json()["options"]
+    assert "barbell-bench-press" in [o["exercise_id"] for o in harder]
+
+    assert client.get("/api/exercises/nope/alternatives").status_code == 404
+    assert client.get("/api/exercises/plank/alternatives",
+                      params={"direction": "sideways"}).status_code == 422
+
+
+def test_a_swap_is_remembered_and_shows_in_the_week(client):
+    _save(client, experience_months=12, days_per_week=3, goal="muscle_gain")
+    before = client.get("/api/plan").json()
+    names = [m["name"] for d in before["days"] for m in d["main"]]
+    original = next(n for n in names if n in ("Barbell Bench Press", "Incline Dumbbell Press", "Cable Crossover"))
+    original_id = {"Barbell Bench Press": "barbell-bench-press",
+                   "Incline Dumbbell Press": "incline-dumbbell-press",
+                   "Cable Crossover": "cable-crossover"}[original]
+
+    r = client.post("/api/plan/swap", json={"exercise_id": original_id,
+                                            "replacement_id": "dumbbell-bench-press"})
+    assert r.status_code == 200
+    after = r.json()
+    after_names = [m["name"] for d in after["days"] for m in d["main"]]
+    assert "Dumbbell Bench Press" in after_names
+    assert original not in after_names
+    assert after["swaps"] == {original_id: "dumbbell-bench-press"}
+
+    # it sticks on the next read too
+    again = client.get("/api/plan").json()
+    assert "Dumbbell Bench Press" in [m["name"] for d in again["days"] for m in d["main"]]
+
+    # and can be undone
+    cleared = client.delete("/api/plan/swaps").json()
+    assert original in [m["name"] for d in cleared["days"] for m in d["main"]]
+    assert cleared["swaps"] == {}
+
+
+def test_a_swap_must_stay_in_the_same_movement(client):
+    _save(client)
+    bad = client.post("/api/plan/swap", json={"exercise_id": "barbell-bench-press",
+                                              "replacement_id": "lat-pulldown"})
+    assert bad.status_code == 400
+    same = client.post("/api/plan/swap", json={"exercise_id": "barbell-bench-press",
+                                               "replacement_id": "barbell-bench-press"})
+    assert same.status_code == 400
+
+
+def test_a_swap_never_duplicates_a_lift_in_a_day(client):
+    _save(client, experience_months=30, days_per_week=4, goal="muscle_gain")  # upper day has two push
+    plan = client.get("/api/plan").json()
+    day1 = plan["days"][0]["main"]
+    # find a day that has two lifts of the same pattern and swap one onto the other
+    by_pattern = {}
+    for m in day1:
+        by_pattern.setdefault(m["pattern"], []).append(m["exercise_id"])
+    pair = next(ids for ids in by_pattern.values() if len(ids) >= 2)
+    swapped = client.post("/api/plan/swap", json={"exercise_id": pair[0], "replacement_id": pair[1]}).json()
+    names = [m["name"] for m in swapped["days"][0]["main"]]
+    assert len(names) == len(set(names)), names

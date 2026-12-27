@@ -189,8 +189,11 @@ def _core_item(ex: dict, sets: int, reps: int, hold: int) -> dict:
     return item
 
 
-def build_plan(profile: dict, exercises: list[dict]) -> dict:
-    """A week of sessions for this profile: warm-up -> cardio -> main -> core -> cool-down."""
+def build_plan(profile: dict, exercises: list[dict], swaps: dict | None = None) -> dict:
+    """A week of sessions for this profile: warm-up -> cardio -> main -> core -> cool-down.
+
+    `swaps` is {original exercise id: replacement id} — the user's "too hard / too easy" swaps.
+    """
     level = profile.get("level") or "beginner"
     goal = profile.get("goal") or "general_fitness"
     days = max(1, min(7, int(profile.get("days_per_week") or 3)))
@@ -203,6 +206,8 @@ def build_plan(profile: dict, exercises: list[dict]) -> dict:
     level_num = LEVEL_NUM.get(level, 1)
     bump = GENDER_MIN_LEVEL_BUMP.get(profile.get("gender") or "", {})
 
+    by_id = {e["id"]: e for e in exercises}
+    swaps = swaps or {}
     counts: dict[str, int] = {}   # how often each exercise is used this week
     out_days = []
     split = SPLITS[days]
@@ -216,6 +221,10 @@ def build_plan(profile: dict, exercises: list[dict]) -> dict:
         def take(kind, pattern, offset, phase=None, strict=False):
             ex = _pick(exercises, kind, pattern, level_num, counts, offset,
                        phase=phase, today=today, strict=strict, bump=bump)
+            if ex and ex["id"] in swaps:  # the user swapped this lift
+                rep = by_id.get(swaps[ex["id"]])
+                if rep and rep["id"] not in today:
+                    ex = rep
             if ex:
                 counts[ex["id"]] = counts.get(ex["id"], 0) + 1
                 today.add(ex["id"])
@@ -303,3 +312,27 @@ def build_plan(profile: dict, exercises: list[dict]) -> dict:
         "cardio_min": cardio_min,
         "days": out_days,
     }
+
+
+def alternatives(exercises: list[dict], exercise_id: str, direction: str = "easier") -> list[dict]:
+    """Same-pattern lifts that are easier (lower level) or harder (higher level) than this one."""
+    ex = next((e for e in exercises if e["id"] == exercise_id), None)
+    if ex is None:
+        return []
+    same = [
+        e for e in exercises
+        if e["kind"] == "lift" and e["pattern"] == ex["pattern"] and e["id"] != ex["id"]
+    ]
+    if direction == "harder":
+        picks = [e for e in same if e["min_level"] > ex["min_level"]]
+        if not picks:  # already the hardest of its pattern — offer a same-level change
+            picks = [e for e in same if e["min_level"] >= ex["min_level"]]
+    else:
+        picks = [e for e in same if e["min_level"] < ex["min_level"]]
+        if not picks:  # already the easiest — offer a same-level change
+            picks = [e for e in same if e["min_level"] <= ex["min_level"]]
+    picks.sort(key=lambda e: (e["min_level"], e["id"]))
+    return [
+        {"exercise_id": e["id"], "name": e["name"], "min_level": e["min_level"], "measure": e["measure"]}
+        for e in picks[:6]
+    ]

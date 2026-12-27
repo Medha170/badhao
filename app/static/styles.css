@@ -252,3 +252,9 @@ button.ghost {
 .plan-section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); margin: 12px 0 4px; }
 .plan-row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .plan-row .muted { text-align: right; white-space: nowrap; }
+
+/* ---------------------------------------------------------------- swaps */
+.plan-row { align-items: center; }
+.plan-row > span:first-child { flex: 1; }
+.swap-btn { background: transparent; border: 1px solid var(--line); color: var(--muted); padding: 3px 9px; font-size: 12px; border-radius: 8px; flex: 0 0 auto; }
+.swap-panel { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 0 4px; }
