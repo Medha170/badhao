@@ -91,10 +91,12 @@ def signup(body: SignupIn, response: Response, conn: sqlite3.Connection = Depend
     """Email + username + password. Claims whatever was built anonymously before signing up."""
     email = body.email.strip().lower()
     username = body.username.strip()
-    if not auth.EMAIL_RE.match(email):
+    if not auth.EMAIL_RE.match(email) or len(email) > 120:
         raise HTTPException(status_code=400, detail="That email doesn't look right")
     if not auth.USERNAME_RE.match(username):
         raise HTTPException(status_code=400, detail="Username: 3-20 letters, numbers or _")
+    if len(body.password) < 6:
+        raise HTTPException(status_code=400, detail="Password needs at least 6 characters")
     try:
         user = auth.create_user(conn, email, username, body.password)
     except sqlite3.IntegrityError:

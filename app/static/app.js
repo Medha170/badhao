@@ -18,7 +18,16 @@
     } catch (_) {
       /* empty body */
     }
-    if (!res.ok) throw new Error((body && body.detail) || `Request failed (${res.status})`);
+    if (!res.ok) {
+      let detail = body && body.detail;
+      if (Array.isArray(detail)) {
+        // FastAPI validation errors: turn them into one readable line
+        detail = detail
+          .map((d) => `${(d.loc || []).slice(-1)[0] || "field"}: ${d.msg}`)
+          .join("; ");
+      }
+      throw new Error(detail || `Request failed (${res.status})`);
+    }
     return body;
   }
 

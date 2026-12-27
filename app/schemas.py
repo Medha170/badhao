@@ -113,11 +113,13 @@ class PlanModeIn(BaseModel):
 
 
 class SignupIn(BaseModel):
-    email: str = Field(min_length=3, max_length=120)
-    username: str = Field(min_length=3, max_length=20)
-    password: str = Field(min_length=6, max_length=200)
+    """Loose on purpose: the endpoint answers with a readable 400, not a 422."""
+
+    email: str = Field(max_length=200)
+    username: str = Field(max_length=60)
+    password: str = Field(max_length=200)
 
 
 class LoginIn(BaseModel):
-    identifier: str = Field(min_length=1, max_length=120, description="email or username")
-    password: str = Field(min_length=1, max_length=200)
+    identifier: str = Field(max_length=200, description="email or username")
+    password: str = Field(max_length=200)

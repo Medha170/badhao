@@ -46,7 +46,9 @@ def test_signup_rejects_bad_and_duplicate_details(make_client):
     c = make_client()
     assert signup(c, email="not-an-email").status_code == 400
     assert signup(c, username="a b").status_code == 400
-    assert signup(c, password="123").status_code == 422          # too short
+    short = signup(c, password="123")                            # readable 400, not a 422
+    assert short.status_code == 400
+    assert "6 characters" in short.json()["detail"]
     assert signup(c).status_code == 201
     assert signup(c, email="other@example.com").status_code == 409   # username taken
     assert signup(c, username="other").status_code == 409            # email taken
