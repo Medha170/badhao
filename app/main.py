@@ -19,9 +19,10 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import db, plan, sarvam, summary, voice
-from .schemas import ExerciseIn, ProfileIn, SessionIn, SetIn, SpeakIn, SwapIn, TranslateIn
+from .schemas import (DayFocusIn, ExerciseIn, ProfileIn, SessionIn, SetIn, SpeakIn,
+                      SwapIn, TranslateIn)
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -194,12 +195,19 @@ def create_exercise(body: ExerciseIn, conn: sqlite3.Connection = Depends(get_con
 # ------------------------------------------------------------------ sessions
 @app.post("/api/sessions", status_code=201)
 def start_session(body: SessionIn, conn: sqlite3.Connection = Depends(get_conn)):
+    plan_json = json.dumps([p.model_dump() for p in body.plan]) if body.plan else ""
     cur = conn.execute(
-        "INSERT INTO sessions (started_at, note) VALUES (?, ?)", (now_iso(), body.note)
+        "INSERT INTO sessions (started_at, note, plan) VALUES (?, ?, ?)",
+        (now_iso(), body.note, plan_json),
     )
     conn.commit()
     row = _session_or_404(conn, cur.lastrowid)
-    return {"id": row["id"], "started_at": row["started_at"], "note": row["note"]}
+    return {
+        "id": row["id"],
+        "started_at": row["started_at"],
+        "note": row["note"],
+        "plan": body.plan and [p.model_dump() for p in body.plan] or [],
+    }
 
 
 @app.get("/api/sessions")
@@ -226,15 +234,27 @@ def list_sessions(limit: int = Query(default=20, ge=1, le=100),
     return {"sessions": out}
 
 
+def _session_plan(row: sqlite3.Row) -> list[dict]:
+    try:
+        data = json.loads(row["plan"]) if row["plan"] else []
+    except ValueError:
+        data = []
+    return data if isinstance(data, list) else []
+
+
 @app.get("/api/sessions/{session_id}")
 def get_session(session_id: int, conn: sqlite3.Connection = Depends(get_conn)):
     row = _session_or_404(conn, session_id)
+    sets = _sets_of_session(conn, session_id)
+    plan_items = _session_plan(row)
     return {
         "id": row["id"],
         "started_at": row["started_at"],
         "ended_at": row["ended_at"],
         "note": row["note"],
-        "sets": _sets_of_session(conn, session_id),
+        "plan": plan_items,
+        "next_up": plan.next_up(plan_items, sets) if plan_items else None,
+        "sets": sets,
     }
 
 
@@ -397,6 +417,18 @@ def _all_exercises(conn: sqlite3.Connection) -> list[dict]:
     return [db.exercise_from_row(r) for r in conn.execute("SELECT * FROM exercises")]
 
 
+def _plan_day_focus(conn: sqlite3.Connection) -> dict:
+    """Days the user re-focused: {"1": "arms"}."""
+    row = conn.execute("SELECT value FROM profile WHERE key = 'plan_day_focus'").fetchone()
+    if row is None or not row["value"]:
+        return {}
+    try:
+        data = json.loads(row["value"])
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 @app.get("/api/plan")
 def get_plan(conn: sqlite3.Connection = Depends(get_conn)):
     """Substep 2 + 3: the week for this profile, with the user's swaps applied."""
@@ -407,9 +439,32 @@ def get_plan(conn: sqlite3.Connection = Depends(get_conn)):
             detail="Save your details in the Plan tab first (age, days per week, experience).",
         )
     swaps = _plan_swaps(conn)
-    plan_data = plan.build_plan(profile, _all_exercises(conn), swaps)
+    day_focus = _plan_day_focus(conn)
+    plan_data = plan.build_plan(profile, _all_exercises(conn), swaps, day_focus)
     plan_data["swaps"] = swaps
+    plan_data["day_focus"] = day_focus
     return plan_data
+
+
+@app.post("/api/plan/day/{day}/focus")
+def set_day_focus(day: int, body: DayFocusIn, conn: sqlite3.Connection = Depends(get_conn)):
+    """Substep 4: "arms today instead of legs" — re-focus one day and return the rebuilt week."""
+    if day < 1 or day > 7:
+        raise HTTPException(status_code=400, detail="Day must be 1 to 7")
+    focus = body.focus.strip().lower()
+    if focus and focus not in plan.DAY_TEMPLATES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown focus '{focus}'. Pick one of: {', '.join(plan.DAY_FOCUSES)}",
+        )
+    overrides = _plan_day_focus(conn)
+    if focus:
+        overrides[str(day)] = focus
+    else:
+        overrides.pop(str(day), None)
+    db.set_profile(conn, "plan_day_focus", json.dumps(overrides))
+    conn.commit()
+    return get_plan(conn)
 
 
 @app.get("/api/exercises/{exercise_id}/alternatives")

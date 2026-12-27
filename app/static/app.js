@@ -3,7 +3,7 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const state = { sessionId: null, exercises: [], restSeconds: 90, lang: "en-IN" };
+  const state = { sessionId: null, exercises: [], restSeconds: 90, lang: "en-IN", nextUpName: null };
 
   // ------------------------------------------------------------ helpers
   async function api(path, options = {}) {
@@ -104,6 +104,23 @@
     $("today-active").classList.remove("hidden");
     $("session-meta").textContent = "started " + timeOf(s.started_at);
 
+    // substep 4: the plan for this session, and what is next
+    state.nextUpName = s.next_up ? s.next_up.name : null;
+    const nu = $("next-up");
+    if (s.next_up) {
+      nu.textContent = `Next up: ${s.next_up.name} · set ${s.next_up.sets_done + 1} of ${s.next_up.sets_planned}`;
+      nu.classList.remove("hidden");
+      if (state.exercises.some((e) => e.id === s.next_up.exercise_id)) {
+        $("set-exercise").value = s.next_up.exercise_id;   // pre-pick it in the form
+        syncMeasureField();
+      }
+    } else if (s.plan && s.plan.length) {
+      nu.textContent = "Plan complete — finish the session";
+      nu.classList.remove("hidden");
+    } else {
+      nu.classList.add("hidden");
+    }
+
     const list = $("sets-list");
     list.replaceChildren();
     if (s.sets.length === 0) {
@@ -182,7 +199,7 @@
       });
       toast(res.is_pr ? `PR! ${label}` : `Set added · ${label}`, res.is_pr);
       await renderSession();
-      startRest(state.restSeconds);
+      startRest(state.restSeconds, state.nextUpName);
     } catch (e) {
       toast("Could not add the set: " + e.message);
     }
@@ -616,6 +633,12 @@
           el("span", { class: "muted small", text: `≈ ${d.estimated_min} min` }),
         ])
       );
+      card.appendChild(
+        el("div", { class: "day-actions" }, [
+          el("button", { class: "chip-btn", text: "Start this day", onclick: () => startDayFromPlan(d) }),
+          el("button", { class: "chip-btn", text: "Change focus", onclick: () => openFocusPicker(card, d) }),
+        ])
+      );
 
       const section = (title, rows) => {
         if (!rows.length) return;
@@ -638,6 +661,78 @@
       section("Cool-down", d.cooldown.map((w) => planRow(w.name, `${w.duration_seconds} s`)));
 
       box.appendChild(card);
+    }
+  }
+
+
+  // ------------------------------------------------------------ substep 4: focus + start a day
+  const FOCUS_LABELS = {
+    full: "Full body", upper: "Upper", lower: "Lower", push: "Push",
+    pull: "Pull", legs: "Legs", core: "Core", arms: "Arms",
+  };
+
+  function openFocusPicker(card, d) {
+    const open = card.querySelector(".focus-panel");
+    if (open) {
+      open.remove();
+      return;
+    }
+    const panel = el("div", { class: "swap-panel focus-panel" }, [
+      el("span", { class: "muted small", text: "Make this day:" }),
+      ...Object.entries(FOCUS_LABELS).map(([key, label]) =>
+        el("button", {
+          class: "chip-btn alt" + (d.focus === key ? " on" : ""),
+          text: label,
+          onclick: () => setDayFocus(d.day, key),
+        })
+      ),
+      el("button", { class: "chip-btn", text: "Default", onclick: () => setDayFocus(d.day, "") }),
+    ]);
+    card.appendChild(panel);
+  }
+
+  async function setDayFocus(day, focus) {
+    try {
+      await api(`/api/plan/day/${day}/focus`, { method: "POST", body: JSON.stringify({ focus }) });
+      toast(focus ? `Day ${day}: ${FOCUS_LABELS[focus]} day` : `Day ${day}: back to the plan`);
+      await loadPlanWeek();
+    } catch (e) {
+      toast("Could not change the day: " + e.message);
+    }
+  }
+
+  async function startDayFromPlan(day) {
+    if (state.sessionId) {
+      toast("Finish your current session first");
+      return;
+    }
+    const plan = [];
+    for (const w of day.warmup)
+      plan.push({ exercise_id: w.exercise_id, name: w.name, sets: 1, duration_seconds: w.duration_seconds });
+    if (day.cardio)
+      plan.push({ exercise_id: day.cardio.exercise_id, name: day.cardio.name, sets: 1,
+                  duration_seconds: day.cardio.duration_min * 60 });
+    for (const m of day.main)
+      plan.push({ exercise_id: m.exercise_id, name: m.name, sets: m.sets, reps: m.reps ?? null,
+                  duration_seconds: m.duration_seconds ?? null, rest_seconds: m.rest_seconds ?? null });
+    for (const c of day.core)
+      plan.push({ exercise_id: c.exercise_id, name: c.name, sets: c.sets, reps: c.reps ?? null,
+                  duration_seconds: c.duration_seconds ?? null });
+    for (const w of day.cooldown)
+      plan.push({ exercise_id: w.exercise_id, name: w.name, sets: 1, duration_seconds: w.duration_seconds });
+
+    try {
+      const s = await api("/api/sessions", {
+        method: "POST",
+        body: JSON.stringify({ note: `Day ${day.day} · ${day.title}`, plan }),
+      });
+      state.sessionId = s.id;
+      localStorage.setItem("badhao_session", String(s.id));
+      show("today");
+      await renderSession();
+      toast("Started · " + day.title);
+    } catch (e) {
+      toast("Could not start the day: " + e.message);
     }
   }
 
@@ -849,7 +944,7 @@
       $("voice-result").classList.add("hidden");
       toast(`Added ${s.sets} × ${s.exercise_name}`);
       await renderSession();
-      startRest(state.restSeconds);
+      startRest(state.restSeconds, state.nextUpName);
     } catch (e) {
       toast("Could not add: " + e.message);
     }
@@ -918,7 +1013,7 @@
     if (announce) toast("Rest over — ek aur set");
   }
 
-  function startRest(seconds) {
+  function startRest(seconds, nextUpName) {
     stopRest(false);
     rest.remaining = Math.max(5, Math.round(seconds || 90));
     $("rest-card").classList.remove("hidden");
@@ -927,6 +1022,11 @@
     // then the app's tagline when the rest is over
     for (let n = 10; n >= 1; n--) speechUrl(String(n), "en-IN").catch(() => {});
     speechUrl("Rest over. Ek aur set.").catch(() => {});
+    if (nextUpName) {
+      const line = `Next up: ${nextUpName}`;
+      speechUrl(line, "en-IN").catch(() => {});
+      sayClip(line, "en-IN");
+    }
     rest.id = setInterval(() => {
       rest.remaining -= 1;
       if (rest.remaining >= 1 && rest.remaining <= 10) sayClip(String(rest.remaining), "en-IN");

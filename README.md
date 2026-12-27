@@ -26,6 +26,7 @@ At the end of a session it adds up what you did: total weight lifted, personal b
   - *substep 2*: the week, built from the library — **warm-up stretches → cardio → main lifts → core → cool-down**. The level sets how many main lifts, sets and reps; the goal nudges cardio time, rest and reps; days per week picks the split (full body, upper/lower, push/pull/legs, a core day on 5). No lift repeats inside a session, and the week rotates through the library.
   - *gender*: a female beginner's plan treats push-ups as one level harder and picks machines and dumbbells instead; it comes back once she is past beginner. A starting-point adjustment, not a rule — the plan can always be swapped.
   - *substep 3*: every main and core lift has a **swap** — "Too hard" lists easier lifts of the same movement, "Too easy" lists harder ones (same pattern, ranked by level). A swap is remembered, never duplicates a lift already in that day, and **Reset swaps** undoes them all.
+  - *substep 4 (first half)*: **Start this day** turns a plan day into a session — Today shows "Next up: Arm Circles · set 1 of 1", pre-picks the lift, and after each set Bulbul says "Next up: Hip Circles" before the rest countdown. **Change focus** re-focuses a day (e.g. Lower body → Arms day) and remembers it.
   - the details form hides behind **Edit details** once saved.
 - **Open library**: 61 seeded exercises (49 lifts, 6 cardio machines, 12 stretches), and you can add your own from Coach → *Add a lift* (name, muscles, cues); a new lift is in the dropdown and matched by voice straight away
 - **API**: exercise library, sessions, sets, summary, profile, voice parse, speak
@@ -58,7 +59,7 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs for the interactive API docs.
 
 ```bash
-pytest -q          # 60 tests, all green
+pytest -q          # 64 tests, all green
 ```
 
 Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
@@ -92,10 +93,11 @@ Notes:
 | GET | `/api/plan` | the week's sessions for this profile (warm-up → cardio → main → core → cool-down), with swaps applied |
 | GET | `/api/exercises/{id}/alternatives?direction=easier\|harder` | same-pattern lifts that are easier or harder |
 | POST | `/api/plan/swap` | swap one lift for another and return the rebuilt week |
+| POST | `/api/plan/day/{day}/focus` | re-focus one day (arms, push, pull, legs, upper, lower, full, core) or `""` for the default |
 | DELETE | `/api/plan/swaps` | clear every swap |
-| POST | `/api/sessions` | start a workout session |
+| POST | `/api/sessions` | start a workout session (optionally with a `plan` of exercises to walk through) |
 | GET | `/api/sessions` | recent sessions with sets and tonnage |
-| GET | `/api/sessions/{id}` | one session with its sets |
+| GET | `/api/sessions/{id}` | one session with its sets, its plan and the `next_up` exercise |
 | POST | `/api/sessions/{id}/sets` | log a set; replies with `is_pr` and `previous_best_kg` |
 | DELETE | `/api/sets/{id}` | remove a set |
 | POST | `/api/sessions/{id}/finish` | end the session, return the summary |
@@ -156,7 +158,8 @@ profile(key, value)          -- body_weight_kg, rest_seconds, age, height_cm, ge
 - [x] Smart workout plan, substep 1: profile inputs → level (rules + 105B override)
 - [x] Smart workout plan, substep 2: build the week from the library (stretches → cardio → main → core → cool-down)
 - [x] Smart workout plan, substep 3: swap an exercise that is too hard or too easy
-- [ ] Smart workout plan, substep 4: spoken "next up" and a flexible focus (arms instead of legs); let the user choose how the week is split and whether core gets its own day
+- [x] Smart workout plan, substep 4a: spoken "next up" and a flexible focus (arms instead of legs)
+- [ ] Smart workout plan, substep 4b: follow your own plan; choose how the week is split and whether core gets its own day
 - [ ] Login / signup
 - [x] Mayura: cues in 10 Indian languages
 - [ ] Deploy + README + demo video

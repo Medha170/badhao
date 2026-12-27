@@ -137,7 +137,10 @@ DAY_TEMPLATES = {
     "pull": ("Pull day", ["pull", "pull", "pull", "pull", "arms", "shoulders"]),
     "legs": ("Leg day", ["squat", "hinge", "squat", "hinge", "calves", "squat"]),
     "core": ("Core day", ["core", "core", "core", "core", "core", "core"]),
+    "arms": ("Arms day", ["arms", "arms", "arms", "arms", "shoulders", "arms"]),
 }
+
+DAY_FOCUSES = list(DAY_TEMPLATES)
 
 WARMUP_COUNT = 3
 COOLDOWN_COUNT = 3
@@ -189,10 +192,12 @@ def _core_item(ex: dict, sets: int, reps: int, hold: int) -> dict:
     return item
 
 
-def build_plan(profile: dict, exercises: list[dict], swaps: dict | None = None) -> dict:
+def build_plan(profile: dict, exercises: list[dict], swaps: dict | None = None,
+               day_focus: dict | None = None) -> dict:
     """A week of sessions for this profile: warm-up -> cardio -> main -> core -> cool-down.
 
     `swaps` is {original exercise id: replacement id} — the user's "too hard / too easy" swaps.
+    `day_focus` is {"1": "arms"} — a day the user re-focused ("arms today instead of legs").
     """
     level = profile.get("level") or "beginner"
     goal = profile.get("goal") or "general_fitness"
@@ -213,7 +218,8 @@ def build_plan(profile: dict, exercises: list[dict], swaps: dict | None = None) 
     split = SPLITS[days]
     seen: dict[str, int] = {}
 
-    for i, focus in enumerate(split):
+    for i, planned_focus in enumerate(split):
+        focus = (day_focus or {}).get(str(i + 1)) or planned_focus
         title, patterns = DAY_TEMPLATES[focus]
         day_cardio = cardio_min + (8 if focus == "core" else 0)
         today: set[str] = set()
@@ -336,3 +342,21 @@ def alternatives(exercises: list[dict], exercise_id: str, direction: str = "easi
         {"exercise_id": e["id"], "name": e["name"], "min_level": e["min_level"], "measure": e["measure"]}
         for e in picks[:6]
     ]
+
+
+def next_up(plan_items: list[dict], logged_sets: list[dict]) -> dict | None:
+    """The next planned exercise that still has sets left (for the spoken "next up")."""
+    counts: dict[str, int] = {}
+    for st in logged_sets:
+        counts[st["exercise_id"]] = counts.get(st["exercise_id"], 0) + 1
+    for item in plan_items or []:
+        planned = int(item.get("sets") or 1)
+        done = counts.get(item["exercise_id"], 0)
+        if done < planned:
+            return {
+                "exercise_id": item["exercise_id"],
+                "name": item.get("name") or item["exercise_id"],
+                "sets_done": done,
+                "sets_planned": planned,
+            }
+    return None

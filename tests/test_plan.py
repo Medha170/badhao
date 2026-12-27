@@ -275,3 +275,74 @@ def test_a_swap_never_duplicates_a_lift_in_a_day(client):
     swapped = client.post("/api/plan/swap", json={"exercise_id": pair[0], "replacement_id": pair[1]}).json()
     names = [m["name"] for m in swapped["days"][0]["main"]]
     assert len(names) == len(set(names)), names
+
+
+# ------------------------------------------------------------------ substep 4: next up + focus
+def test_a_session_can_start_from_a_planned_day_and_has_a_next_up(client):
+    _save(client)
+    plan = client.get("/api/plan").json()
+    day = plan["days"][0]
+    items = (
+        [{"exercise_id": w["exercise_id"], "name": w["name"], "sets": 1, "duration_seconds": w["duration_seconds"]}
+         for w in day["warmup"]]
+        + [{"exercise_id": day["cardio"]["exercise_id"], "name": day["cardio"]["name"], "sets": 1,
+            "duration_seconds": day["cardio"]["duration_min"] * 60}]
+        + [{"exercise_id": m["exercise_id"], "name": m["name"], "sets": m["sets"],
+            "reps": m.get("reps"), "duration_seconds": m.get("duration_seconds"),
+            "rest_seconds": m["rest_seconds"]} for m in day["main"]]
+    )
+    s = client.post("/api/sessions", json={"note": "Day 1", "plan": items}).json()
+    got = client.get(f"/api/sessions/{s['id']}").json()
+    assert len(got["plan"]) == len(items)
+    assert got["next_up"]["exercise_id"] == items[0]["exercise_id"]
+    assert got["next_up"]["sets_done"] == 0 and got["next_up"]["sets_planned"] == 1
+
+    # log the warm-up stretch -> next up moves on
+    client.post(f"/api/sessions/{s['id']}/sets",
+                json={"exercise_id": items[0]["exercise_id"], "duration_seconds": 30})
+    nxt = client.get(f"/api/sessions/{s['id']}").json()["next_up"]
+    assert nxt["exercise_id"] == items[1]["exercise_id"]
+
+    # log everything -> no next up
+    for it in items[1:]:
+        body = {"exercise_id": it["exercise_id"], "sets": it["sets"]}
+        body = {"exercise_id": it["exercise_id"],
+                "reps": it.get("reps") or None, "duration_seconds": it.get("duration_seconds") or None}
+        if body["reps"] is None and body["duration_seconds"] is None:
+            body["reps"] = 10
+        for _ in range(it["sets"]):
+            client.post(f"/api/sessions/{s['id']}/sets", json=body)
+    assert client.get(f"/api/sessions/{s['id']}").json()["next_up"] is None
+
+
+def test_a_session_without_a_plan_has_no_next_up(client):
+    sid = client.post("/api/sessions", json={}).json()["id"]
+    got = client.get(f"/api/sessions/{sid}").json()
+    assert got["plan"] == [] and got["next_up"] is None
+
+
+def test_a_day_can_be_re_focused_to_arms(client):
+    _save(client, days_per_week=4)   # upper, lower, upper, lower
+    before = client.get("/api/plan").json()
+    assert before["days"][1]["title"].startswith("Lower body")
+
+    after = client.post("/api/plan/day/2/focus", json={"focus": "arms"}).json()
+    day2 = after["days"][1]
+    assert day2["title"] == "Arms day"
+    assert all(m["pattern"] in ("arms", "shoulders") for m in day2["main"])
+    assert after["day_focus"] == {"2": "arms"}
+    assert after["days"][0]["title"] == before["days"][0]["title"]  # other days untouched
+
+    # it sticks on the next read
+    assert client.get("/api/plan").json()["days"][1]["title"] == "Arms day"
+
+    # "" puts the planned day back
+    back = client.post("/api/plan/day/2/focus", json={"focus": ""}).json()
+    assert back["days"][1]["title"].startswith("Lower body")
+    assert back["day_focus"] == {}
+
+
+def test_a_bad_focus_is_rejected(client):
+    _save(client)
+    assert client.post("/api/plan/day/1/focus", json={"focus": "yoga"}).status_code == 400
+    assert client.post("/api/plan/day/9/focus", json={"focus": "arms"}).status_code == 400

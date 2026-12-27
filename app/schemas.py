@@ -6,8 +6,20 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 
+class SessionPlanItem(BaseModel):
+    """One planned exercise for the session — what "next up" walks through."""
+
+    exercise_id: str
+    name: str = ""
+    sets: int = Field(default=1, ge=1, le=20)
+    reps: int | None = Field(default=None, ge=1, le=500)
+    duration_seconds: int | None = Field(default=None, ge=1, le=7200)
+    rest_seconds: int | None = Field(default=None, ge=0, le=600)
+
+
 class SessionIn(BaseModel):
     note: str = ""
+    plan: list[SessionPlanItem] = Field(default_factory=list)
 
 
 class SetIn(BaseModel):
@@ -65,3 +77,9 @@ class TranslateIn(BaseModel):
 class SwapIn(BaseModel):
     exercise_id: str
     replacement_id: str
+
+
+class DayFocusIn(BaseModel):
+    """Which kind of day this is: arms, push, pull, legs, upper, lower, full, core — or "" for the default."""
+
+    focus: str = ""

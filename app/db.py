@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     started_at TEXT NOT NULL,
     ended_at   TEXT,
-    note       TEXT NOT NULL DEFAULT ''
+    note       TEXT NOT NULL DEFAULT '',
+    plan       TEXT NOT NULL DEFAULT ''   -- JSON: the planned exercises for this session
 );
 
 CREATE TABLE IF NOT EXISTS sets (
@@ -89,6 +90,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     ):
         if column not in ex_cols:
             conn.execute(f"ALTER TABLE exercises ADD COLUMN {column} {ddl}")
+
+    if "plan" not in _columns(conn, "sessions"):
+        conn.execute("ALTER TABLE sessions ADD COLUMN plan TEXT NOT NULL DEFAULT ''")
 
     set_cols = _columns(conn, "sets")
     if "duration_seconds" not in set_cols or set_cols["reps"]["notnull"] == 1:
