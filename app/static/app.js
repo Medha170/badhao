@@ -3,7 +3,7 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const state = { sessionId: null, exercises: [], restSeconds: 90, lang: "en-IN", nextUpName: null, plan: null };
+  const state = { sessionId: null, exercises: [], restSeconds: 90, lang: "en-IN", nextUpName: null, plan: null, user: null };
 
   // ------------------------------------------------------------ helpers
   async function api(path, options = {}) {
@@ -1303,6 +1303,88 @@
   }
 
   // ------------------------------------------------------------ boot
+  // ------------------------------------------------------------ accounts
+  let authMode = "login";
+
+  function renderAuthButton() {
+    $("btn-auth").textContent = state.user ? state.user.username : "Sign in";
+  }
+
+  function renderAuth() {
+    const signup = authMode === "signup";
+    $("auth-title").textContent = signup ? "Create your account" : "Sign in";
+    $("auth-username-wrap").classList.toggle("hidden", !signup);
+    $("auth-ident-label").textContent = signup ? "Email" : "Email or username";
+    $("auth-submit").textContent = signup ? "Create account" : "Sign in";
+    $("btn-auth-switch").textContent = signup
+      ? "Already have an account? Sign in"
+      : "New here? Create an account";
+  }
+
+  function openAuth(mode) {
+    authMode = mode || "login";
+    renderAuth();
+    show("auth");
+  }
+
+  async function submitAuth(evt) {
+    evt.preventDefault();
+    try {
+      const r =
+        authMode === "signup"
+          ? await api("/api/auth/signup", {
+              method: "POST",
+              body: JSON.stringify({
+                email: $("auth-ident").value.trim(),
+                username: $("auth-username").value.trim(),
+                password: $("auth-password").value,
+              }),
+            })
+          : await api("/api/auth/login", {
+              method: "POST",
+              body: JSON.stringify({
+                identifier: $("auth-ident").value.trim(),
+                password: $("auth-password").value,
+              }),
+            });
+      state.user = r.user;
+      renderAuthButton();
+      $("auth-password").value = "";
+      toast(authMode === "signup" ? `Welcome, ${r.user.username}` : `Signed in as ${r.user.username}`);
+      show("today");
+      await afterAuthChange();
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+
+  async function logout() {
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+    } catch (_) {}
+    state.user = null;
+    renderAuthButton();
+    toast("Signed out");
+    await afterAuthChange();
+  }
+
+  async function afterAuthChange() {
+    // the data now belongs to someone else (or nobody) — re-read what is on screen
+    const saved = localStorage.getItem("badhao_session");
+    state.sessionId = saved ? Number(saved) : null;
+    if (state.sessionId) {
+      try {
+        await renderSession();
+        return;
+      } catch (_) {
+        state.sessionId = null;
+        localStorage.removeItem("badhao_session");
+      }
+    }
+    $("today-active").classList.add("hidden");
+    $("today-empty").classList.remove("hidden");
+  }
+
   async function boot() {
     state.lang = localStorage.getItem("badhao_lang") || "en-IN";
     try {
@@ -1318,6 +1400,14 @@
       state.restSeconds = 90;
     }
 
+    try {
+      const me = await api("/api/auth/me");
+      state.user = me.user;
+    } catch (_) {
+      state.user = null;
+    }
+    renderAuthButton();
+
     const saved = localStorage.getItem("badhao_session");
     if (saved) {
       state.sessionId = Number(saved);
@@ -1328,6 +1418,15 @@
         localStorage.removeItem("badhao_session");
       }
     }
+
+    $("btn-auth").addEventListener("click", () => {
+      if (state.user) logout();
+      else openAuth("login");
+    });
+    $("form-auth").addEventListener("submit", submitAuth);
+    $("btn-auth-switch").addEventListener("click", () =>
+      openAuth(authMode === "signup" ? "login" : "signup")
+    );
 
     $("btn-start").addEventListener("click", startSession);
     $("btn-voice").addEventListener("click", toggleVoice);

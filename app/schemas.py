@@ -110,3 +110,14 @@ class CustomPlanIn(BaseModel):
 
 class PlanModeIn(BaseModel):
     mode: Literal["generated", "custom"]
+
+
+class SignupIn(BaseModel):
+    email: str = Field(min_length=3, max_length=120)
+    username: str = Field(min_length=3, max_length=20)
+    password: str = Field(min_length=6, max_length=200)
+
+
+class LoginIn(BaseModel):
+    identifier: str = Field(min_length=1, max_length=120, description="email or username")
+    password: str = Field(min_length=1, max_length=200)

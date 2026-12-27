@@ -13,16 +13,19 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import db, plan, sarvam, summary, voice
-from .schemas import (CustomPlanIn, DayFocusIn, ExerciseIn, PlanModeIn, ProfileIn, SessionIn,
-                      SetIn, SpeakIn, SplitIn, SwapIn, TranslateIn)
+from . import auth, db, plan, sarvam, summary, voice
+from .schemas import (CustomPlanIn, DayFocusIn, ExerciseIn, LoginIn, PlanModeIn, ProfileIn,
+                      SessionIn, SetIn, SignupIn, SpeakIn, SplitIn, SwapIn, TranslateIn)
 
-__version__ = "0.14.0"
+__version__ = "0.15.0"
+
+AUTH_COOKIE = "badhao_auth"
+AUTH_MAX_AGE = 60 * 60 * 24 * 30   # 30 days
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -65,16 +68,83 @@ app.add_middleware(
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
-def get_conn():
+def get_conn(request: Request):
+    """One connection per request, carrying the signed-in user (0 when anonymous)."""
     conn = db.connect()
     try:
+        user = auth.user_for_token(conn, request.cookies.get(AUTH_COOKIE))
+        conn.user_id = user["id"] if user else 0
         yield conn
     finally:
         conn.close()
 
 
+def _set_auth_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        AUTH_COOKIE, token, max_age=AUTH_MAX_AGE, httponly=True, samesite="lax", path="/"
+    )
+
+
+# ------------------------------------------------------------------ accounts
+@app.post("/api/auth/signup", status_code=201)
+def signup(body: SignupIn, response: Response, conn: sqlite3.Connection = Depends(get_conn)):
+    """Email + username + password. Claims whatever was built anonymously before signing up."""
+    email = body.email.strip().lower()
+    username = body.username.strip()
+    if not auth.EMAIL_RE.match(email):
+        raise HTTPException(status_code=400, detail="That email doesn't look right")
+    if not auth.USERNAME_RE.match(username):
+        raise HTTPException(status_code=400, detail="Username: 3-20 letters, numbers or _")
+    try:
+        user = auth.create_user(conn, email, username, body.password)
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=409, detail="That email or username is already taken")
+
+    # carry over the anonymous profile and sessions to the new account
+    conn.execute(
+        "INSERT OR REPLACE INTO profile (user_id, key, value) "
+        "SELECT ?, key, value FROM profile WHERE user_id = 0",
+        (user["id"],),
+    )
+    conn.execute("UPDATE sessions SET user_id = ? WHERE user_id = 0", (user["id"],))
+
+    token = auth.new_token(conn, user["id"])
+    conn.commit()
+    _set_auth_cookie(response, token)
+    return {"user": auth.public(user)}
+
+
+@app.post("/api/auth/login")
+def login(body: LoginIn, response: Response, conn: sqlite3.Connection = Depends(get_conn)):
+    user = auth.find_user(conn, body.identifier)
+    if user is None or not auth.verify_password(body.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Wrong email/username or password")
+    token = auth.new_token(conn, user["id"])
+    conn.commit()
+    _set_auth_cookie(response, token)
+    return {"user": auth.public(user)}
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request, response: Response, conn: sqlite3.Connection = Depends(get_conn)):
+    token = request.cookies.get(AUTH_COOKIE)
+    if token:
+        conn.execute("DELETE FROM auth_tokens WHERE token = ?", (token,))
+        conn.commit()
+    response.delete_cookie(AUTH_COOKIE, path="/")
+    return {"ok": True}
+
+
+@app.get("/api/auth/me")
+def me(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
+    user = auth.user_for_token(conn, request.cookies.get(AUTH_COOKIE))
+    return {"user": auth.public(user) if user else None}
+
+
 def _session_or_404(conn: sqlite3.Connection, session_id: int) -> sqlite3.Row:
-    row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    row = conn.execute(
+        "SELECT * FROM sessions WHERE id = ? AND user_id = ?", (session_id, db.who(conn))
+    ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail=f"No session with id {session_id}")
     return row
@@ -197,8 +267,8 @@ def create_exercise(body: ExerciseIn, conn: sqlite3.Connection = Depends(get_con
 def start_session(body: SessionIn, conn: sqlite3.Connection = Depends(get_conn)):
     plan_json = json.dumps([p.model_dump() for p in body.plan]) if body.plan else ""
     cur = conn.execute(
-        "INSERT INTO sessions (started_at, note, plan) VALUES (?, ?, ?)",
-        (now_iso(), body.note, plan_json),
+        "INSERT INTO sessions (user_id, started_at, note, plan) VALUES (?, ?, ?, ?)",
+        (db.who(conn), now_iso(), body.note, plan_json),
     )
     conn.commit()
     row = _session_or_404(conn, cur.lastrowid)
@@ -214,7 +284,7 @@ def start_session(body: SessionIn, conn: sqlite3.Connection = Depends(get_conn))
 def list_sessions(limit: int = Query(default=20, ge=1, le=100),
                   conn: sqlite3.Connection = Depends(get_conn)):
     rows = conn.execute(
-        "SELECT * FROM sessions ORDER BY id DESC LIMIT ?", (limit,)
+        "SELECT * FROM sessions WHERE user_id = ? ORDER BY id DESC LIMIT ?", (db.who(conn), limit)
     ).fetchall()
     out = []
     for r in rows:
@@ -288,7 +358,10 @@ def add_set(session_id: int, body: SetIn, conn: sqlite3.Connection = Depends(get
 
 @app.delete("/api/sets/{set_id}", status_code=204)
 def delete_set(set_id: int, conn: sqlite3.Connection = Depends(get_conn)):
-    cur = conn.execute("DELETE FROM sets WHERE id = ?", (set_id,))
+    cur = conn.execute(
+        "DELETE FROM sets WHERE id = ? AND session_id IN (SELECT id FROM sessions WHERE user_id = ?)",
+        (set_id, db.who(conn)),
+    )
     conn.commit()
     if cur.rowcount == 0:
         raise HTTPException(status_code=404, detail=f"No set with id {set_id}")

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#0f0e0c" />
   <title>Badhao — ek aur set, ek aur kilo</title>
-  <link rel="stylesheet" href="/static/styles.css?v=17" />
+  <link rel="stylesheet" href="/static/styles.css?v=18" />
 </head>
 <body>
   <header class="topbar">
@@ -13,6 +13,7 @@
       <div class="brand">BADHAO</div>
       <div class="tagline">ek aur set, ek aur kilo</div>
     </div>
+    <button id="btn-auth" class="auth-btn" type="button">Sign in</button>
   </header>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
@@ -192,6 +193,23 @@
       </div>
     </section>
 
+    <!-- ------------------------------------------------ ACCOUNT -->
+    <section id="view-auth" class="view hidden">
+      <h2 id="auth-title">Sign in</h2>
+      <form id="form-auth" class="card">
+        <div id="auth-username-wrap" class="hidden">
+          <label for="auth-username">Username</label>
+          <input id="auth-username" autocomplete="username" />
+        </div>
+        <label id="auth-ident-label" for="auth-ident">Email</label>
+        <input id="auth-ident" type="text" autocomplete="email" />
+        <label for="auth-password">Password</label>
+        <input id="auth-password" type="password" autocomplete="current-password" />
+        <button class="primary" type="submit" id="auth-submit">Sign in</button>
+      </form>
+      <button id="btn-auth-switch" class="ghost" type="button">New here? Create an account</button>
+    </section>
+
     <!-- ------------------------------------------------ HISTORY -->
     <section id="view-history" class="view hidden">
       <h2>Sessions</h2>
@@ -209,8 +227,8 @@
     <button data-view="history">History</button>
   </nav>
 
-  <footer class="stamp">Badhao v0.14.0 · UI build 27 Dec 2026</footer>
+  <footer class="stamp">Badhao v0.15.0 · UI build 27 Dec 2026</footer>
 
-  <script src="/static/app.js?v=19"></script>
+  <script src="/static/app.js?v=20"></script>
 </body>
 </html>

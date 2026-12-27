@@ -27,8 +27,23 @@ CREATE TABLE IF NOT EXISTS exercises (
     phase             TEXT NOT NULL DEFAULT ''       -- for stretches: 'warmup' | 'cooldown'
 );
 
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    email         TEXT NOT NULL UNIQUE,
+    username      TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_tokens (
+    token      TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL DEFAULT 0,  -- 0 = anonymous (before signing in)
     started_at TEXT NOT NULL,
     ended_at   TEXT,
     note       TEXT NOT NULL DEFAULT '',
@@ -51,8 +66,10 @@ CREATE INDEX IF NOT EXISTS idx_sets_session  ON sets(session_id);
 CREATE INDEX IF NOT EXISTS idx_sets_exercise ON sets(exercise_id);
 
 CREATE TABLE IF NOT EXISTS profile (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
+    user_id INTEGER NOT NULL DEFAULT 0,   -- 0 = anonymous
+    key     TEXT NOT NULL,
+    value   TEXT NOT NULL,
+    PRIMARY KEY (user_id, key)
 );
 """
 
@@ -64,13 +81,24 @@ def db_path() -> str:
     return os.environ.get("BADHAO_DB", DEFAULT_DB)
 
 
+class BadhaoConn(sqlite3.Connection):
+    """A connection that remembers whose request it is serving (0 = anonymous)."""
+
+    user_id: int = 0
+
+
 def connect(path: str | None = None) -> sqlite3.Connection:
     p = path or db_path()
     Path(p).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(p, check_same_thread=False)
+    conn = sqlite3.connect(p, check_same_thread=False, factory=BadhaoConn)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+def who(conn: sqlite3.Connection) -> int:
+    """The user id this connection is acting for (0 when nobody is signed in)."""
+    return getattr(conn, "user_id", 0) or 0
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> dict:
@@ -93,6 +121,24 @@ def _migrate(conn: sqlite3.Connection) -> None:
 
     if "plan" not in _columns(conn, "sessions"):
         conn.execute("ALTER TABLE sessions ADD COLUMN plan TEXT NOT NULL DEFAULT ''")
+    if "user_id" not in _columns(conn, "sessions"):
+        conn.execute("ALTER TABLE sessions ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0")
+
+    if "user_id" not in _columns(conn, "profile"):
+        # rebuild profile so each user has their own key/value rows
+        conn.executescript(
+            """
+            CREATE TABLE profile_new (
+                user_id INTEGER NOT NULL DEFAULT 0,
+                key     TEXT NOT NULL,
+                value   TEXT NOT NULL,
+                PRIMARY KEY (user_id, key)
+            );
+            INSERT INTO profile_new (user_id, key, value) SELECT 0, key, value FROM profile;
+            DROP TABLE profile;
+            ALTER TABLE profile_new RENAME TO profile;
+            """
+        )
 
     set_cols = _columns(conn, "sets")
     if "duration_seconds" not in set_cols or set_cols["reps"]["notnull"] == 1:
@@ -128,7 +174,7 @@ def init_db(conn: sqlite3.Connection) -> None:
     _migrate(conn)
     seed_exercises(conn)
     conn.executemany(
-        "INSERT OR IGNORE INTO profile(key, value) VALUES (?, ?)",
+        "INSERT OR IGNORE INTO profile(user_id, key, value) VALUES (0, ?, ?)",
         list(DEFAULT_PROFILE.items()),
     )
     conn.commit()
@@ -206,9 +252,9 @@ def exercise_from_row(row: sqlite3.Row) -> dict:
 
 def set_profile(conn: sqlite3.Connection, key: str, value) -> None:
     conn.execute(
-        "INSERT INTO profile(key, value) VALUES (?, ?) "
-        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        (key, "" if value is None else str(value)),
+        "INSERT INTO profile(user_id, key, value) VALUES (?, ?, ?) "
+        "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
+        (who(conn), key, "" if value is None else str(value)),
     )
 
 
@@ -232,7 +278,7 @@ def _opt_json(value):
 
 def get_profile(conn: sqlite3.Connection) -> dict:
     out = dict(DEFAULT_PROFILE)
-    for row in conn.execute("SELECT key, value FROM profile"):
+    for row in conn.execute("SELECT key, value FROM profile WHERE user_id = ?", (who(conn),)):
         out[row["key"]] = row["value"]
     return {
         "body_weight_kg": float(out["body_weight_kg"]),
