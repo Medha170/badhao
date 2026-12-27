@@ -21,6 +21,7 @@ At the end of a session it adds up what you did: total weight lifted, personal b
   - session summary: tonnage, sets, estimated kcal, personal bests, per-exercise breakdown
   - **exercise coach**: search a lift, muscles, 3 form cues, the commonest mistake, a video link, and *Read the cues aloud* (Bulbul v3)
   - **language picker** (Mayura v1): the cues and the mistake in any of 10 Indian languages, and the read-aloud follows the chosen language
+- **Plan tab — substep 1 of the smart plan**: age, height, weight, goal, days per week and months of experience → a level (**beginner / intermediate / advanced**) with the reason shown. Rules decide; Sarvam 105B can override the level with its own reason when it sees one.
 - **Open library**: 40 seeded lifts, and you can add your own from Coach → *Add a lift* (name, muscles, cues); a new lift is in the dropdown and matched by voice straight away
 - **API**: exercise library, sessions, sets, summary, profile, voice parse, speak
 
@@ -52,7 +53,7 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs for the interactive API docs.
 
 ```bash
-pytest -q          # 36 tests, all green
+pytest -q          # 44 tests, all green
 ```
 
 Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
@@ -90,7 +91,7 @@ Notes:
 | DELETE | `/api/sets/{id}` | remove a set |
 | POST | `/api/sessions/{id}/finish` | end the session, return the summary |
 | GET | `/api/sessions/{id}/summary` | the summary on its own |
-| GET / PUT | `/api/profile` | body weight (kg) and rest time (s) |
+| GET / PUT | `/api/profile` | body weight, rest time, and the plan inputs (age, height, goal, days/week, experience) — PUT also recomputes the level |
 
 ### Example
 
@@ -117,7 +118,8 @@ session(id, started_at, ended_at, note)
 set(id, session_id, exercise_id, weight_kg, reps, duration_seconds, rir, source, logged_at)
    -- a set is either reps (weight × reps) or duration_seconds (plank, wall sit)
 
-profile(key, value)          -- body_weight_kg, rest_seconds
+profile(key, value)          -- body_weight_kg, rest_seconds, age, height_cm, goal,
+                                days_per_week, experience_months, level, level_reason, level_source
 ```
 
 ## How the summary is counted
@@ -139,7 +141,8 @@ profile(key, value)          -- body_weight_kg, rest_seconds
 - [x] Voice logging: Saaras v4 → parsed set → confirm with one tap
 - [x] Exercise coach: 3 cues read aloud by Bulbul v3
 - [x] Rest timer with a spoken countdown
-- [ ] Smart workout plan from the user's inputs
+- [x] Smart workout plan, substep 1: profile inputs → level (rules + 105B override)
+- [ ] Smart workout plan, substep 2: build the session from the library (stretches → cardio → main → core → cool-down)
 - [ ] Login / signup
 - [x] Mayura: cues in 10 Indian languages
 - [ ] Deploy + README + demo video

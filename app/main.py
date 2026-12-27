@@ -18,10 +18,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import db, sarvam, summary, voice
+from . import db, plan, sarvam, summary, voice
 from .schemas import ExerciseIn, ProfileIn, SessionIn, SetIn, SpeakIn, TranslateIn
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -298,22 +298,37 @@ def read_profile(conn: sqlite3.Connection = Depends(get_conn)):
     return db.get_profile(conn)
 
 
-@app.put("/api/profile")
-def update_profile(body: ProfileIn, conn: sqlite3.Connection = Depends(get_conn)):
-    if body.body_weight_kg is not None:
-        conn.execute(
-            "INSERT INTO profile(key, value) VALUES ('body_weight_kg', ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (str(body.body_weight_kg),),
-        )
-    if body.rest_seconds is not None:
-        conn.execute(
-            "INSERT INTO profile(key, value) VALUES ('rest_seconds', ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (str(body.rest_seconds),),
-        )
+def _refresh_level(conn: sqlite3.Connection) -> dict:
+    """Recompute the training level from the profile: rules first, 105B may override."""
+    profile = db.get_profile(conn)
+    if profile["experience_months"] is None or profile["days_per_week"] is None:
+        return profile
+
+    rule = plan.level_by_rules(profile)
+    level, reason, source = rule["level"], rule["reason"], "rules"
+
+    override = plan.level_override(profile, rule)
+    if override:
+        level, reason, source = override["level"], override["reason"], "sarvam-105b"
+
+    db.set_profile(conn, "level", level)
+    db.set_profile(conn, "level_reason", reason)
+    db.set_profile(conn, "level_source", source)
     conn.commit()
     return db.get_profile(conn)
+
+
+@app.put("/api/profile")
+def update_profile(body: ProfileIn, conn: sqlite3.Connection = Depends(get_conn)):
+    for field in (
+        "body_weight_kg", "rest_seconds", "age", "height_cm",
+        "goal", "days_per_week", "experience_months",
+    ):
+        value = getattr(body, field)
+        if value is not None:
+            db.set_profile(conn, field, value)
+    conn.commit()
+    return _refresh_level(conn)
 
 
 @app.get("/")

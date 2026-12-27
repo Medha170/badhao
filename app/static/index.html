@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#0f0e0c" />
   <title>Badhao — ek aur set, ek aur kilo</title>
-  <link rel="stylesheet" href="/static/styles.css?v=9" />
+  <link rel="stylesheet" href="/static/styles.css?v=10" />
 </head>
 <body>
   <header class="topbar">
@@ -110,6 +110,49 @@
       <div id="coach-detail" class="hidden"></div>
     </section>
 
+    <!-- ------------------------------------------------ PLAN -->
+    <section id="view-plan" class="view hidden">
+      <h2>Your plan</h2>
+      <div id="plan-level" class="card hidden"></div>
+
+      <form id="form-plan" class="card">
+        <div class="grid2">
+          <div>
+            <label for="plan-age">Age</label>
+            <input id="plan-age" type="number" min="10" max="100" inputmode="numeric" />
+          </div>
+          <div>
+            <label for="plan-height">Height (cm)</label>
+            <input id="plan-height" type="number" min="100" max="250" inputmode="decimal" />
+          </div>
+          <div>
+            <label for="plan-weight">Weight (kg)</label>
+            <input id="plan-weight" type="number" min="30" max="300" step="0.5" inputmode="decimal" />
+          </div>
+          <div>
+            <label for="plan-days">Days per week</label>
+            <input id="plan-days" type="number" min="1" max="7" inputmode="numeric" />
+          </div>
+        </div>
+
+        <label for="plan-goal">Goal</label>
+        <select id="plan-goal">
+          <option value="fat_loss">Fat loss</option>
+          <option value="muscle_gain">Muscle gain</option>
+          <option value="strength">Strength</option>
+          <option value="general_fitness">General fitness</option>
+          <option value="endurance">Endurance / stamina</option>
+        </select>
+
+        <label for="plan-exp">Months of gym experience</label>
+        <input id="plan-exp" type="number" min="0" max="600" inputmode="numeric" />
+
+        <button class="primary" type="submit">Save details</button>
+      </form>
+
+      <p class="muted small">Next up: the plan builder will turn this level into your sessions.</p>
+    </section>
+
     <!-- ------------------------------------------------ HISTORY -->
     <section id="view-history" class="view hidden">
       <h2>Sessions</h2>
@@ -123,11 +166,12 @@
   <nav class="nav">
     <button data-view="today" class="active">Today</button>
     <button data-view="coach">Coach</button>
+    <button data-view="plan">Plan</button>
     <button data-view="history">History</button>
   </nav>
 
-  <footer class="stamp">Badhao v0.7.0 · UI build 27 Dec 2026</footer>
+  <footer class="stamp">Badhao v0.8.0 · UI build 27 Dec 2026</footer>
 
-  <script src="/static/app.js?v=11"></script>
+  <script src="/static/app.js?v=12"></script>
 </body>
 </html>

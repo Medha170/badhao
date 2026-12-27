@@ -117,7 +117,9 @@ def test_deleting_a_set(client):
 
 
 def test_profile_drives_the_calorie_estimate(client):
-    assert client.get("/api/profile").json() == {"body_weight_kg": 70.0, "rest_seconds": 90}
+    p = client.get("/api/profile").json()
+    assert p["body_weight_kg"] == 70.0 and p["rest_seconds"] == 90
+    assert p["level"] is None  # no plan inputs yet
     assert client.put("/api/profile", json={"body_weight_kg": 55}).json()["body_weight_kg"] == 55.0
 
 

@@ -30,6 +30,11 @@ class SetIn(BaseModel):
 class ProfileIn(BaseModel):
     body_weight_kg: float | None = Field(default=None, ge=30, le=300)
     rest_seconds: int | None = Field(default=None, ge=10, le=600)
+    age: int | None = Field(default=None, ge=10, le=100)
+    height_cm: float | None = Field(default=None, ge=100, le=250)
+    goal: Literal["fat_loss", "muscle_gain", "strength", "general_fitness", "endurance"] | None = None
+    days_per_week: int | None = Field(default=None, ge=1, le=7)
+    experience_months: int | None = Field(default=None, ge=0, le=600)
 
 
 class SpeakIn(BaseModel):

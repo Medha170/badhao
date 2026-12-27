@@ -176,6 +176,22 @@ def exercise_from_row(row: sqlite3.Row) -> dict:
     }
 
 
+def set_profile(conn: sqlite3.Connection, key: str, value) -> None:
+    conn.execute(
+        "INSERT INTO profile(key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, "" if value is None else str(value)),
+    )
+
+
+def _opt_int(value):
+    return int(value) if value not in (None, "") else None
+
+
+def _opt_float(value):
+    return float(value) if value not in (None, "") else None
+
+
 def get_profile(conn: sqlite3.Connection) -> dict:
     out = dict(DEFAULT_PROFILE)
     for row in conn.execute("SELECT key, value FROM profile"):
@@ -183,4 +199,12 @@ def get_profile(conn: sqlite3.Connection) -> dict:
     return {
         "body_weight_kg": float(out["body_weight_kg"]),
         "rest_seconds": int(out["rest_seconds"]),
+        "age": _opt_int(out.get("age")),
+        "height_cm": _opt_float(out.get("height_cm")),
+        "goal": out.get("goal") or None,
+        "days_per_week": _opt_int(out.get("days_per_week")),
+        "experience_months": _opt_int(out.get("experience_months")),
+        "level": out.get("level") or None,
+        "level_reason": out.get("level_reason") or None,
+        "level_source": out.get("level_source") or None,
     }

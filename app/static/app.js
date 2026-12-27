@@ -470,6 +470,76 @@
     }
   }
 
+
+  // ------------------------------------------------------------ plan (substep 1: the level)
+  function renderLevel(p) {
+    const box = $("plan-level");
+    if (!p.level) {
+      box.classList.add("hidden");
+      return;
+    }
+    box.classList.remove("hidden");
+    box.replaceChildren();
+    box.appendChild(el("span", { class: "muted small", text: "Your level" }));
+    box.appendChild(el("div", { class: "level-name", text: p.level.toUpperCase() }));
+    box.appendChild(el("p", { class: "small", text: p.level_reason || "" }));
+    box.appendChild(
+      el("p", {
+        class: "muted small",
+        text: p.level_source === "sarvam-105b" ? "adjusted by Sarvam 105B" : "from your details",
+      })
+    );
+  }
+
+  function fillPlanForm(p) {
+    const set = (id, v) => {
+      $(id).value = v === null || v === undefined ? "" : v;
+    };
+    set("plan-age", p.age);
+    set("plan-height", p.height_cm);
+    set("plan-weight", p.body_weight_kg);
+    set("plan-days", p.days_per_week);
+    set("plan-exp", p.experience_months);
+    if (p.goal) $("plan-goal").value = p.goal;
+  }
+
+  async function loadPlan() {
+    try {
+      const p = await api("/api/profile");
+      fillPlanForm(p);
+      renderLevel(p);
+    } catch (e) {
+      toast("Could not load your details: " + e.message);
+    }
+  }
+
+  async function savePlan(evt) {
+    evt.preventDefault();
+    const num = (id) => {
+      const v = $(id).value;
+      return v === "" ? null : Number(v);
+    };
+    const body = {
+      age: num("plan-age"),
+      height_cm: num("plan-height"),
+      body_weight_kg: num("plan-weight"),
+      days_per_week: num("plan-days"),
+      experience_months: num("plan-exp"),
+      goal: $("plan-goal").value,
+    };
+    if (body.age === null || body.days_per_week === null || body.experience_months === null) {
+      toast("Age, days per week and experience are needed");
+      return;
+    }
+    try {
+      const p = await api("/api/profile", { method: "PUT", body: JSON.stringify(body) });
+      renderLevel(p);
+      toast("Saved — level: " + (p.level || "—"));
+    } catch (e) {
+      toast("Could not save: " + e.message);
+    }
+  }
+
   // ------------------------------------------------------------ history
   async function loadHistory() {
     try {
@@ -741,6 +811,7 @@
     $("form-set").addEventListener("submit", addSet);
     $("set-exercise").addEventListener("change", syncMeasureField);
     $("btn-finish").addEventListener("click", finishSession);
+    $("form-plan").addEventListener("submit", savePlan);
     $("rest-minus").addEventListener("click", () => {
       rest.remaining = Math.max(5, rest.remaining - 15);
       renderRest();
@@ -759,6 +830,7 @@
         const view = b.dataset.view;
         show(view);
         if (view === "coach" && $("coach-detail").classList.contains("hidden")) loadCoachList();
+        if (view === "plan") loadPlan();
         if (view === "history") loadHistory();
       });
     });
