@@ -292,4 +292,6 @@ def test_pwa_files_are_served(client):
     assert client.get("/sw.js").status_code == 200
     assert client.get("/static/icon-192.png").status_code == 200
     assert client.get("/static/icon-512.png").status_code == 200
-    assert client.get("/.well-known/assetlinks.json").status_code == 404   # added after PWABuilder
+    links = client.get("/.well-known/assetlinks.json")   # added after PWABuilder signed the APK
+    assert links.status_code == 200
+    assert links.json()[0]["target"]["package_name"].startswith("com.")
