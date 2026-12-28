@@ -22,9 +22,10 @@ from fastapi.staticfiles import StaticFiles
 
 from . import auth, db, plan, sarvam, summary, voice
 from .schemas import (CustomPlanIn, DayFocusIn, ExerciseIn, LoginIn, PlanModeIn, ProfileIn,
-                      SessionIn, SetIn, SignupIn, SpeakIn, SplitIn, SwapIn, TranslateIn, TweaksIn)
+                      ReviewIn, SessionIn, SetIn, SignupIn, SpeakIn, SplitIn, SwapIn,
+                      TranslateIn, TweaksIn)
 
-__version__ = "0.18.0"
+__version__ = "0.19.0"
 
 AUTH_COOKIE = "badhao_auth"
 AUTH_MAX_AGE = 60 * 60 * 24 * 30   # 30 days
@@ -692,19 +693,39 @@ def clear_plan_tweaks(conn: sqlite3.Connection = Depends(get_conn)):
     return get_plan(conn)
 
 
+VERDICT_TEXT = {"ok": "Looks good", "too much": "Too much", "too little": "Too little"}
+
+
 @app.post("/api/plan/review")
-def review_plan(conn: sqlite3.Connection = Depends(get_conn)):
-    """Token Factory (GLM-5.3 Flash) reads the week and says whether the load is feasible."""
+def review_plan(body: ReviewIn | None = None, conn: sqlite3.Connection = Depends(get_conn)):
+    """Token Factory (GLM-5.3 Flash) reads the week and says whether the load is feasible.
+
+    Mayura translates the verdict and the notes into the language the user picked.
+    """
     profile = db.get_profile(conn)
     if profile["level"] is None:
         raise HTTPException(status_code=400, detail="Save your details in the Plan tab first.")
     plan_data = get_plan(conn)
     try:
-        return plan.review_plan(profile, plan_data)
+        result = plan.review_plan(profile, plan_data)
     except sarvam.SarvamError as e:
         raise HTTPException(
             status_code=502, detail=f"Token Factory review failed ({e.status} {e.code}): {e.message}"
         )
+
+    lang = (body.language_code if body else "en-IN") or "en-IN"
+    verdict_text = VERDICT_TEXT.get(result["verdict"], result["verdict"])
+    if lang != "en-IN":
+        if lang not in MAYURA_LANGUAGES:
+            raise HTTPException(status_code=400, detail=f"Unsupported language '{lang}'")
+        try:
+            verdict_text = sarvam.translate(verdict_text, lang)
+            result["notes"] = [sarvam.translate(n, lang) for n in result["notes"]]
+        except sarvam.SarvamError:
+            pass   # keep the English review rather than fail the whole thing
+    result["verdict_text"] = verdict_text
+    result["language_code"] = lang
+    return result
 
 
 @app.post("/api/plan/mode")

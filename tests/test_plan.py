@@ -474,7 +474,7 @@ def test_review_tweaks_can_be_applied_and_cleared(client, monkeypatch):
     from app import sarvam
 
     monkeypatch.setattr(sarvam, "chat", lambda *a, **k: (
-        '{"verdict": "too much", "notes": ["Cardio is long."], '
+        '{"verdict": "too much", "notes": ["Rest is short."], '
         '"tweaks": {"cardio_min": 4, "rest_seconds": 120, "reps": 99}}'
     ))
     _save(client, goal="fat_loss", days_per_week=3)
@@ -482,14 +482,37 @@ def test_review_tweaks_can_be_applied_and_cleared(client, monkeypatch):
     assert before["cardio_min"] == 12
 
     review = client.post("/api/plan/review").json()
-    assert review["tweaks"] == {"cardio_min": 4, "rest_seconds": 120, "reps": 20}   # 99 clamped to 20
+    # cardio is not a tweak — it is ignored; 99 is clamped to 20
+    assert review["tweaks"] == {"rest_seconds": 120, "reps": 20}
 
     after = client.post("/api/plan/tweaks", json={"tweaks": review["tweaks"]}).json()
-    assert after["cardio_min"] == 4 and after["rest_seconds"] == 120 and after["reps"] == 20
-    assert after["tweaks"] == {"cardio_min": 4, "rest_seconds": 120, "reps": 20}
+    assert after["rest_seconds"] == 120 and after["reps"] == 20
+    assert after["cardio_min"] == 12                      # cardio untouched
+    assert after["tweaks"] == {"rest_seconds": 120, "reps": 20}
 
     cleared = client.delete("/api/plan/tweaks").json()
-    assert cleared["cardio_min"] == 12 and cleared["tweaks"] == {}
+    assert cleared["tweaks"] == {}
+
+
+def test_the_review_can_be_translated_with_mayura(client, monkeypatch):
+    from app import sarvam
+
+    monkeypatch.setattr(sarvam, "chat", lambda *a, **k: (
+        '{"verdict": "too much", "notes": ["Rest is short."], "tweaks": {}}'
+    ))
+    monkeypatch.setattr(sarvam, "translate", lambda text, lang: f"[{lang}] {text}")
+    _save(client, days_per_week=3)
+
+    en = client.post("/api/plan/review", json={"language_code": "en-IN"}).json()
+    assert en["verdict_text"] == "Too much" and en["notes"] == ["Rest is short."]
+
+    hi = client.post("/api/plan/review", json={"language_code": "hi-IN"}).json()
+    assert hi["language_code"] == "hi-IN"
+    assert hi["verdict_text"] == "[hi-IN] Too much"
+    assert hi["notes"] == ["[hi-IN] Rest is short."]
+    assert hi["verdict"] == "too much"                    # the machine-readable verdict stays
+
+    assert client.post("/api/plan/review", json={"language_code": "fr-FR"}).status_code == 400
 
 
 def test_exercise_list_says_what_kind_each_one_is(client):

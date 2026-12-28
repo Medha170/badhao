@@ -210,8 +210,8 @@ def effective_split(profile: dict, day_focus: dict | None = None) -> list[str]:
     return split
 
 
+# Only the lifting prescription can be tweaked — cardio time and stretches stay as they are.
 TWEAK_RANGES = {
-    "cardio_min": (0, 30),
     "rest_seconds": (30, 180),
     "reps": (4, 20),
     "sets": (2, 6),
@@ -251,7 +251,6 @@ def build_plan(profile: dict, exercises: list[dict], swaps: dict | None = None,
     if applied:
         reps = applied.get("reps", reps)
         rest = applied.get("rest_seconds", rest)
-        cardio_min = applied.get("cardio_min", cardio_min)
         shape["sets"] = applied.get("sets", shape["sets"])
     level_num = LEVEL_NUM.get(level, 1)
     bump = GENDER_MIN_LEVEL_BUMP.get(profile.get("gender") or "", {})
@@ -520,12 +519,13 @@ then the week itself: each day's main lifts (sets x reps, rest), core work and c
 Reply with JSON only, nothing else:
 {{"verdict": "ok" | "too much" | "too little",
   "notes": ["<short note>", "<short note>", "<short note>"],
-  "tweaks": {{"cardio_min": <int 0-30>, "rest_seconds": <int 30-180>, "reps": <int 4-20>, "sets": <int 2-6>}}}}
+  "tweaks": {{"rest_seconds": <int 30-180>, "reps": <int 4-20>, "sets": <int 2-6>}}}}
 Each note is one sentence under 20 words, specific to this week (for example the cardio time,
 the rest time, or a day that looks heavy for the level). Do not invent injuries or medical
 history and do not give medical advice.
-In "tweaks" put only the knobs you would actually change to fix the week, and leave the rest out.
-If the week is fine, send an empty object for tweaks."""
+In "tweaks" put only the lifting knobs you would actually change (rest, reps, sets) — never cardio
+time or stretches, those stay fixed. Leave out what you would not change; if the week is fine,
+send an empty object."""
 
 
 def plan_summary_text(profile: dict, plan_data: dict) -> str:

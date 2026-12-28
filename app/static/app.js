@@ -725,24 +725,25 @@
       })
     );
 
-    if (p.swaps && Object.keys(p.swaps).length) {
-      body.appendChild(el("button", { class: "ghost small-btn", text: "Reset swaps", onclick: resetSwaps }));
-    }
-
-    if (p.tweaks && Object.keys(p.tweaks).length) {
+    const tweaked = p.tweaks && Object.keys(p.tweaks).length;
+    if (tweaked) {
       const t = Object.entries(p.tweaks)
         .map(([k, v]) => `${k.replace("_", " ")} ${v}`)
         .join(" · ");
       body.appendChild(el("p", { class: "muted small", text: `Review tweaks applied: ${t}` }));
-      body.appendChild(el("button", { class: "ghost small-btn", text: "Clear tweaks", onclick: clearTweaks }));
     }
 
     const reviewBox = el("div", { class: "review-box hidden" });
-    body.appendChild(
-      el("div", { class: "day-actions" }, [
-        el("button", { class: "chip-btn", text: "Review my plan", onclick: () => reviewPlan(reviewBox) }),
-      ])
-    );
+    const actions = [
+      el("button", { class: "chip-btn", text: "Review my plan", onclick: () => reviewPlan(reviewBox) }),
+    ];
+    if (p.swaps && Object.keys(p.swaps).length) {
+      actions.push(el("button", { class: "chip-btn", text: "Reset swaps", onclick: resetSwaps }));
+    }
+    if (tweaked) {
+      actions.push(el("button", { class: "chip-btn", text: "Clear tweaks", onclick: clearTweaks }));
+    }
+    body.appendChild(el("div", { class: "day-actions" }, actions));
     body.appendChild(reviewBox);
 
     for (const d of p.days) body.appendChild(dayCard(d, p));
@@ -831,11 +832,14 @@
       el("p", { class: "muted small", text: "Reviewing your week with Token Factory (GLM-5.3 Flash)…" })
     );
     try {
-      const r = await api("/api/plan/review", { method: "POST" });
+      const r = await api("/api/plan/review", {
+        method: "POST",
+        body: JSON.stringify({ language_code: state.lang || "en-IN" }),
+      });
       box.replaceChildren();
       box.appendChild(
         el("p", { class: "small" }, [
-          el("strong", { text: `Verdict: ${r.verdict}` }),
+          el("strong", { text: `Verdict: ${r.verdict_text || r.verdict}` }),
           el("span", { class: "muted small", text: `  · ${r.model}` }),
         ])
       );
@@ -1404,6 +1408,11 @@
       stretchState = null;
       stopStretchTimer();
       await renderSession();
+      if (state.nextUpName) {
+        const line = `Next up: ${state.nextUpName}`;
+        speechUrl(line, "en-IN").catch(() => {});
+        sayClip(line, "en-IN");
+      }
     } catch (e) {
       toast("Could not log it: " + e.message);
     }

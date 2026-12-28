@@ -129,3 +129,7 @@ class TweaksIn(BaseModel):
     """Knobs the review suggested: cardio minutes, rest seconds, reps, sets."""
 
     tweaks: dict[str, int] = Field(default_factory=dict)
+
+
+class ReviewIn(BaseModel):
+    language_code: str = "en-IN"
