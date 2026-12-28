@@ -100,6 +100,16 @@ def chat(
         raise SarvamError(resp.status_code, "bad_response", f"Unexpected chat reply: {exc}") from exc
 
 
+def decide(state, questions: dict, model: str = "sarvam-prism") -> dict:
+    """Sarvam Prism: one state + typed questions -> calibrated probabilities (no text)."""
+    payload = {"model": model, "state": state, "questions": questions}
+    with httpx.Client(timeout=TIMEOUT) as client:
+        resp = client.post(f"{BASE}/v2/systemone", json=payload, headers=_headers())
+    if resp.status_code != 200:
+        _fail(resp)
+    return resp.json().get("answers", {})
+
+
 def translate(text: str, target_language_code: str, source_language_code: str = "en-IN") -> str:
     """Mayura v1: one string -> another Indian language (or English)."""
     payload = {

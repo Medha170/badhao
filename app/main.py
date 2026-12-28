@@ -25,7 +25,7 @@ from .schemas import (CustomPlanIn, DayFocusIn, ExerciseIn, LoginIn, PlanModeIn,
                       ReviewIn, SessionIn, SetIn, SignupIn, SpeakIn, SplitIn, SwapIn,
                       TranslateIn, TweaksIn)
 
-__version__ = "0.19.0"
+__version__ = "0.20.0"
 
 AUTH_COOKIE = "badhao_auth"
 AUTH_MAX_AGE = 60 * 60 * 24 * 30   # 30 days
@@ -694,6 +694,70 @@ def clear_plan_tweaks(conn: sqlite3.Connection = Depends(get_conn)):
 
 
 VERDICT_TEXT = {"ok": "Looks good", "too much": "Too much", "too little": "Too little"}
+
+
+@app.post("/api/exercises/{exercise_id}/next-weight")
+def next_weight(exercise_id: str, conn: sqlite3.Connection = Depends(get_conn)):
+    """Sarvam Prism decides the weight for today: increase, hold or reduce."""
+    ex = db.exercise_from_row(_exercise_or_404(conn, exercise_id))
+    rows = conn.execute(
+        """SELECT s.session_id, s.weight_kg, s.reps, s.rir
+           FROM sets s JOIN sessions se ON se.id = s.session_id
+           WHERE se.user_id = ? AND s.exercise_id = ? AND s.reps IS NOT NULL
+           ORDER BY s.id DESC LIMIT 30""",
+        (db.who(conn), exercise_id),
+    ).fetchall()
+    if not rows:
+        raise HTTPException(
+            status_code=400,
+            detail="Log this exercise once and Prism can tell you what weight to try next.",
+        )
+
+    latest_id = rows[0]["session_id"]
+    latest = [r for r in rows if r["session_id"] == latest_id]
+    earlier = [r for r in rows if r["session_id"] != latest_id]
+    profile = db.get_profile(conn)
+
+    state = {
+        "exercise": ex["name"],
+        "goal": profile.get("goal"),
+        "level": profile.get("level"),
+        "experience_months": profile.get("experience_months"),
+        "last_session": {
+            "sets": [{"weight_kg": r["weight_kg"], "reps": r["reps"], "rir": r["rir"]} for r in latest],
+            "best_weight_kg": max(r["weight_kg"] for r in latest),
+            "best_reps": max(r["reps"] for r in latest),
+        },
+        "earlier_best_weight_kg": max((r["weight_kg"] for r in earlier), default=None),
+    }
+    questions = {
+        "next_weight": {
+            "type": "choice",
+            "instructions": "What should this person do with the weight on this exercise today?",
+            "criteria": {
+                "increase": "Last session was comfortable at the top of the rep range — add about 2.5 kg",
+                "hold": "Repeat the same weight and try to add a rep",
+                "reduce": "Back off the weight a little",
+            },
+        }
+    }
+    try:
+        answers = sarvam.decide(state, questions)
+    except sarvam.SarvamError as e:
+        raise HTTPException(
+            status_code=502, detail=f"Prism failed ({e.status} {e.code}): {e.message}"
+        )
+    ans = answers.get("next_weight", {}) or {}
+    return {
+        "exercise_id": exercise_id,
+        "exercise_name": ex["name"],
+        "decision": ans.get("choice"),
+        "confidence": ans.get("confidence"),
+        "probabilities": ans.get("probabilities", {}),
+        "last_best": state["last_session"]["best_weight_kg"],
+        "last_reps": state["last_session"]["best_reps"],
+        "model": "sarvam-prism",
+    }
 
 
 @app.post("/api/plan/review")

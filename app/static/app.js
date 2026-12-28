@@ -500,6 +500,12 @@
       })
     );
 
+    const weightBox = el("div", { class: "review-box hidden" });
+    detail.appendChild(
+      el("button", { class: "ghost", text: "What weight next?", onclick: () => nextWeight(weightBox, ex.id) })
+    );
+    detail.appendChild(weightBox);
+
     detail.appendChild(
       el("a", {
         class: "video-link",
@@ -1350,6 +1356,30 @@
       await new Audio(url).play();
     } catch (_) {
       /* a spoken cue is a bonus — never let it break the timer */
+    }
+  }
+
+  // Sarvam Prism: increase, hold or reduce — a probability, not a sentence
+  async function nextWeight(box, exerciseId) {
+    box.classList.remove("hidden");
+    box.replaceChildren(el("p", { class: "muted small", text: "Asking Sarvam Prism…" }));
+    try {
+      const r = await api(`/api/exercises/${exerciseId}/next-weight`, { method: "POST" });
+      box.replaceChildren();
+      box.appendChild(
+        el("p", { class: "small" }, [
+          el("strong", { text: `Next: ${r.decision}` }),
+          el("span", {
+            class: "muted small",
+            text: `  · ${Math.round((r.confidence || 0) * 100)}% sure · ${r.model}`,
+          }),
+        ])
+      );
+      box.appendChild(
+        el("p", { class: "muted small", text: `Last best: ${fmt(r.last_best)} kg × ${r.last_reps} reps` })
+      );
+    } catch (e) {
+      box.replaceChildren(el("p", { class: "muted small", text: e.message }));
     }
   }
 

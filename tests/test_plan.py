@@ -520,3 +520,54 @@ def test_exercise_list_says_what_kind_each_one_is(client):
     assert exs["plank"]["kind"] == "lift"
     assert exs["arm-circles"]["kind"] == "stretch"
     assert exs["treadmill"]["kind"] == "cardio"
+
+
+# ------------------------------------------------------------------ Sarvam Prism: next weight
+def test_prism_decides_the_next_weight(client, monkeypatch):
+    from app import sarvam
+
+    seen = {}
+
+    def fake(state, questions):
+        seen["state"] = state
+        seen["questions"] = questions
+        return {"next_weight": {"type": "choice", "choice": "increase", "confidence": 0.71,
+                                "probabilities": {"increase": 0.71, "hold": 0.2, "reduce": 0.09}}}
+
+    monkeypatch.setattr(sarvam, "decide", fake)
+    _save(client)
+    sid = client.post("/api/sessions", json={}).json()["id"]
+    client.post(f"/api/sessions/{sid}/sets", json={"exercise_id": "barbell-bench-press", "weight_kg": 60, "reps": 8})
+
+    r = client.post("/api/exercises/barbell-bench-press/next-weight")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["decision"] == "increase" and body["model"] == "sarvam-prism"
+    assert body["confidence"] == 0.71
+    assert body["last_best"] == 60 and body["last_reps"] == 8
+
+    q = seen["questions"]["next_weight"]
+    assert q["type"] == "choice" and set(q["criteria"]) == {"increase", "hold", "reduce"}
+    assert seen["state"]["exercise"] == "Barbell Bench Press"
+    assert seen["state"]["last_session"]["best_weight_kg"] == 60
+
+
+def test_prism_needs_a_logged_set_first(client):
+    _save(client)
+    r = client.post("/api/exercises/barbell-bench-press/next-weight")
+    assert r.status_code == 400 and "Log this exercise" in r.json()["detail"]
+
+
+def test_a_prism_failure_is_reported(client, monkeypatch):
+    from app import sarvam
+
+    def boom(*a, **k):
+        raise sarvam.SarvamError(403, "invalid_api_key_error", "bad key")
+
+    monkeypatch.setattr(sarvam, "decide", boom)
+    _save(client)
+    sid = client.post("/api/sessions", json={}).json()["id"]
+    client.post(f"/api/sessions/{sid}/sets", json={"exercise_id": "plank", "duration_seconds": 60})
+    client.post(f"/api/sessions/{sid}/sets", json={"exercise_id": "lat-pulldown", "weight_kg": 40, "reps": 10})
+    r = client.post("/api/exercises/lat-pulldown/next-weight")
+    assert r.status_code == 502 and "Prism failed" in r.json()["detail"]

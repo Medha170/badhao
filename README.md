@@ -30,6 +30,7 @@ At the end of a session it adds up what you did: total weight lifted, personal b
   - *substep 4 (second half)*: **Week split** — pick a focus for each day (full body, upper, lower, push, pull, legs, core, arms) and whether core is **every day** or gets **its own day**. **My own plan** — build your own days from the library (sets, reps or seconds) and Badhao wraps them in the same warm-up, cardio and cool-down; switch between *Badhao's plan* and *My own plan* any time.
   - **tabs**: *Week split* (draft editor — nothing saves until **Save split**), *Badhao's plan* (the generated week + **Review my plan**), *My own plan* (your own days and the builder).
   - **Review my plan** — Token Factory (`glm5.3-flash`) reads the week with your details and replies with a verdict (ok / too much / too little), 2–3 notes, and optional **tweaks** (rest, reps, sets only — cardio and stretches stay fixed). *Apply to my plan* folds them in (clamped to sane ranges); *Clear tweaks* undoes it. **Mayura** translates the review into the language picked in the Coach.
+  - **What weight next?** (Sarvam Prism): on any lift you have logged, a probability that you should increase, hold or reduce the weight today.
   - **Stretch timer**: when the next-up exercise is timed (a stretch, a hold, a cardio block) a "Start 40 s timer" button counts down and then asks "Done with Arm Circles?" — *Yes, log it* writes the set. Stretches are 40 s now, and only timed lifts say "hold".
   - the details form hides behind **Edit details** once saved.
 - **Accounts**: sign up with email + username + password (or sign in with either), a 30-day httpOnly cookie session, and everything — profile, plan, sessions, swaps — is per user. Signing up claims whatever was built anonymously before. Passwords are PBKDF2-hashed; the password hash never leaves the server. The whole app sits behind the sign-in page; **Continue with Google** appears when `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are set.
@@ -46,6 +47,7 @@ Not built yet: a smart workout plan, the deploy.
 | Bulbul v3 — text to speech | `bulbul:v3` · `POST /text-to-speech` | `app/sarvam.py` `speak()` → `POST /api/speak` | reads the form cues aloud, and speaks the rest-timer countdown (10…1) and "Rest over. Ek aur set." |
 | Sarvam 105B — chat | `sarvam-105b` · `POST /v2/chat/completions` | `app/voice.py` `parse_llm()` → `POST /api/voice/parse` | fallback parser: turns a messy voice log into structured sets when the rules parser finds no lift |
 | Token Factory — GLM-5.3 Flash | `glm5.3-flash` · `POST /v2/chat/completions` | `app/plan.py` `review_plan()` → `POST /api/plan/review` | reads the week with the user's details and says whether the load is feasible (verdict + notes) |
+| Sarvam Prism — decisions | `sarvam-prism` · `POST /v2/systemone` | `app/sarvam.py` `decide()` → `POST /api/exercises/{id}/next-weight` | the coach's *What weight next?*: increase / hold / reduce with a calibrated probability, from your last session on that lift |
 | Mayura v1 — translate | `mayura:v1` · `POST /translate` | `app/sarvam.py` `translate()` → `POST /api/exercises/{id}/translate` | the coach screen's language picker: the three form cues and the commonest mistake in Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi or Odia; Bulbul then reads them in that language |
 
 All four calls sit in `app/sarvam.py` (one httpx client, key in the `api-subscription-key` header).
@@ -125,7 +127,8 @@ The site is a PWA already: `/manifest.webmanifest`, icons (`app/static/icon-*.pn
 | PUT | `/api/plan/split` | the user's week: a focus per day + `core_mode` (`daily` \| `own_day`) |
 | PUT | `/api/plan/custom` | save the user's own days (exercise ids, sets, reps/seconds) and switch to them |
 | POST | `/api/plan/mode` | switch between the generated plan and the user's own |
-| POST | `/api/plan/review` | Token Factory review of the current week (verdict + notes) |
+| POST | `/api/plan/review` | Token Factory review of the current week (verdict + notes, Mayura-translated) |
+| POST | `/api/exercises/{id}/next-weight` | Sarvam Prism: increase / hold / reduce, with probabilities |
 | POST | `/api/auth/signup` | email + username + password → account + cookie session |
 | POST | `/api/auth/login` | email or username + password → cookie session |
 | POST | `/api/auth/logout` | drop the session |
