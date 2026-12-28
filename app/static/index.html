@@ -8,7 +8,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/png" href="/static/icon-192.png" />
   <link rel="apple-touch-icon" href="/static/icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=21" />
+  <link rel="stylesheet" href="/static/styles.css?v=23" />
 </head>
 <body>
   <header class="topbar">
@@ -41,6 +41,25 @@
         </div>
 
         <div id="next-up" class="next-up hidden"></div>
+        <button id="btn-stretch" class="chip-btn hidden" type="button">Start timer</button>
+
+        <div id="stretch-card" class="card rest-card hidden">
+          <div>
+            <span class="muted small" id="stretch-label">Stretch</span>
+            <div id="stretch-time" class="rest-time">0:40</div>
+          </div>
+          <div class="rest-actions">
+            <button id="stretch-stop" class="chip-btn" type="button">Stop</button>
+          </div>
+        </div>
+
+        <div id="stretch-done" class="card hidden">
+          <p class="small" id="stretch-done-text">Done?</p>
+          <div class="day-actions">
+            <button id="stretch-yes" class="chip-btn" type="button">Yes, log it</button>
+            <button id="stretch-no" class="chip-btn" type="button">Not yet</button>
+          </div>
+        </div>
 
         <button id="btn-voice" class="ghost voice-btn" type="button">Speak your set</button>
         <div id="voice-result" class="card hidden"></div>
@@ -235,8 +254,8 @@
     <button data-view="history">History</button>
   </nav>
 
-  <footer class="stamp">Badhao v0.17.0 · UI build 28 Dec 2026</footer>
+  <footer class="stamp">Badhao v0.18.0 · UI build 28 Dec 2026</footer>
 
-  <script src="/static/app.js?v=23"></script>
+  <script src="/static/app.js?v=24"></script>
 </body>
 </html>

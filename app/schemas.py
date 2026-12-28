@@ -123,3 +123,9 @@ class SignupIn(BaseModel):
 class LoginIn(BaseModel):
     identifier: str = Field(max_length=200, description="email or username")
     password: str = Field(max_length=200)
+
+
+class TweaksIn(BaseModel):
+    """Knobs the review suggested: cardio minutes, rest seconds, reps, sets."""
+
+    tweaks: dict[str, int] = Field(default_factory=dict)

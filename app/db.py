@@ -296,4 +296,5 @@ def get_profile(conn: sqlite3.Connection) -> dict:
         "plan_split": _opt_json(out.get("plan_split")),
         "plan_mode": out.get("plan_mode") or "generated",
         "custom_plan": _opt_json(out.get("custom_plan")) or [],
+        "plan_tweaks": _opt_json(out.get("plan_tweaks")) or {},
     }

@@ -3,7 +3,7 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const state = { sessionId: null, exercises: [], restSeconds: 90, lang: "en-IN", nextUpName: null, plan: null, user: null };
+  const state = { sessionId: null, exercises: [], restSeconds: 90, lang: "en-IN", nextUpName: null, nextUp: null, plan: null, user: null };
 
   // ------------------------------------------------------------ helpers
   async function api(path, options = {}) {
@@ -62,6 +62,16 @@
   const dateOf = (iso) =>
     new Date(iso).toLocaleDateString([], { day: "numeric", month: "short" }) + " · " + timeOf(iso);
 
+  // a timed *lift* (plank, wall sit) is a hold; a stretch or a cardio machine is not
+  function isHold(exerciseId) {
+    const ex = state.exercises.find((e) => e.id === exerciseId);
+    return !!ex && ex.kind === "lift";
+  }
+
+  function holdWord(exerciseId) {
+    return isHold(exerciseId) ? " hold" : "";
+  }
+
   function clock(seconds) {
     const s = Math.max(0, Math.round(seconds));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -115,6 +125,7 @@
 
     // substep 4: the plan for this session, and what is next
     state.nextUpName = s.next_up ? s.next_up.name : null;
+    state.nextUp = s.next_up || null;
     const nu = $("next-up");
     if (s.next_up) {
       nu.textContent = `Next up: ${s.next_up.name} · set ${s.next_up.sets_done + 1} of ${s.next_up.sets_planned}`;
@@ -128,6 +139,15 @@
       nu.classList.remove("hidden");
     } else {
       nu.classList.add("hidden");
+    }
+
+    // timed next-up (a stretch, a plank, a cardio block) -> a countdown that offers to log itself
+    const stretchBtn = $("btn-stretch");
+    if (s.next_up && s.next_up.duration_seconds) {
+      stretchBtn.textContent = `Start ${s.next_up.duration_seconds} s timer`;
+      stretchBtn.classList.remove("hidden");
+    } else {
+      stretchBtn.classList.add("hidden");
     }
 
     const list = $("sets-list");
@@ -162,7 +182,12 @@
           el("div", { class: "set-row" }, [
             el("span", { class: "set-main" }, [
               el("span", { class: "kg", text: set.duration_seconds != null ? `${set.duration_seconds} s` : `${fmt(set.weight_kg)} kg` }),
-              el("span", { text: set.duration_seconds != null ? "  hold" : `  ×  ${set.reps} reps` }),
+              el("span", {
+                text:
+                  set.duration_seconds != null
+                    ? holdWord(set.exercise_id)
+                    : `  ×  ${set.reps} reps`,
+              }),
             ]),
             el("button", {
               class: "del",
@@ -200,7 +225,7 @@
     const body = timed
       ? { exercise_id, weight_kg, duration_seconds: seconds, source: "manual" }
       : { exercise_id, weight_kg, reps, source: "manual" };
-    const label = timed ? `${seconds} s hold` : `${fmt(weight_kg)} kg × ${reps}`;
+    const label = timed ? `${seconds} s${holdWord(exercise_id)}` : `${fmt(weight_kg)} kg × ${reps}`;
     try {
       const res = await api(`/api/sessions/${state.sessionId}/sets`, {
         method: "POST",
@@ -256,7 +281,7 @@
       stat("Sets", String(s.sets)),
       stat("Est. kcal", `≈ ${s.est_kcal}`),
     ];
-    if (s.time_seconds) statCells.push(stat("Hold time", clock(s.time_seconds)));
+    if (s.time_seconds) statCells.push(stat("Time", clock(s.time_seconds)));
     view.appendChild(el("div", { class: "stats" }, statCells));
     view.appendChild(
       el("p", {
@@ -292,7 +317,7 @@
     for (const ex of s.per_exercise) {
       const n = `${ex.sets} set${ex.sets > 1 ? "s" : ""}`;
       const detail = ex.time_seconds
-        ? `${n} · ${ex.time_seconds} s hold`
+        ? `${n} · ${ex.time_seconds} s${holdWord(ex.exercise_id)}`
         : `${n} · ${fmt(ex.tonnage_kg)} kg`;
       view.appendChild(
         el("div", { class: "pr" }, [el("span", { text: ex.name }), el("span", { class: "muted", text: detail })])
@@ -681,6 +706,14 @@
       body.appendChild(el("button", { class: "ghost small-btn", text: "Reset swaps", onclick: resetSwaps }));
     }
 
+    if (p.tweaks && Object.keys(p.tweaks).length) {
+      const t = Object.entries(p.tweaks)
+        .map(([k, v]) => `${k.replace("_", " ")} ${v}`)
+        .join(" · ");
+      body.appendChild(el("p", { class: "muted small", text: `Review tweaks applied: ${t}` }));
+      body.appendChild(el("button", { class: "ghost small-btn", text: "Clear tweaks", onclick: clearTweaks }));
+    }
+
     const reviewBox = el("div", { class: "review-box hidden" });
     body.appendChild(
       el("div", { class: "day-actions" }, [
@@ -749,6 +782,26 @@
     return card;
   }
 
+  async function applyTweaks(tweaks) {
+    try {
+      await api("/api/plan/tweaks", { method: "POST", body: JSON.stringify({ tweaks }) });
+      toast("Plan updated with the review's tweaks");
+      await loadPlanWeek();
+    } catch (e) {
+      toast("Could not apply: " + e.message);
+    }
+  }
+
+  async function clearTweaks() {
+    try {
+      await api("/api/plan/tweaks", { method: "DELETE" });
+      toast("Tweaks cleared");
+      await loadPlanWeek();
+    } catch (e) {
+      toast("Could not clear: " + e.message);
+    }
+  }
+
   async function reviewPlan(box) {
     box.classList.remove("hidden");
     box.replaceChildren(
@@ -764,6 +817,20 @@
         ])
       );
       for (const n of r.notes) box.appendChild(el("p", { class: "small review-note", text: "· " + n }));
+
+      const tw = r.tweaks || {};
+      const keys = Object.keys(tw);
+      if (keys.length) {
+        box.appendChild(
+          el("p", {
+            class: "muted small",
+            text: "Suggested: " + keys.map((k) => `${k.replace("_", " ")} ${tw[k]}`).join(" · "),
+          })
+        );
+        box.appendChild(
+          el("button", { class: "primary", text: "Apply to my plan", onclick: () => applyTweaks(tw) })
+        );
+      }
     } catch (e) {
       box.replaceChildren(el("p", { class: "muted small", text: "Could not review: " + e.message }));
     }
@@ -1177,7 +1244,7 @@
     }
     for (const s of res.sets) {
       const main = s.duration_seconds != null
-        ? `${s.duration_seconds} s hold`
+        ? `${s.duration_seconds} s${holdWord(s.exercise_id)}`
         : `${fmt(s.weight_kg)} kg × ${s.reps} reps`;
       const note =
         `${main} · ${s.sets} set${s.sets > 1 ? "s" : ""}` +
@@ -1266,6 +1333,56 @@
       await new Audio(url).play();
     } catch (e) {
       toast("Could not speak: " + e.message);
+    }
+  }
+
+
+  // ------------------------------------------------------------ stretch / timed-set timer
+  let stretchTimer = null;
+  let stretchState = null;
+
+  function stopStretchTimer() {
+    if (stretchTimer) clearInterval(stretchTimer);
+    stretchTimer = null;
+    $("stretch-card").classList.add("hidden");
+    $("stretch-done").classList.add("hidden");
+  }
+
+  function startStretchTimer() {
+    const nu = state.nextUp;
+    if (!nu || !nu.duration_seconds) return;
+    stopStretchTimer();
+    stretchState = { exercise_id: nu.exercise_id, name: nu.name, seconds: nu.duration_seconds };
+    let remaining = nu.duration_seconds;
+    $("stretch-label").textContent = nu.name;
+    $("stretch-time").textContent = clock(remaining);
+    $("stretch-card").classList.remove("hidden");
+    stretchTimer = setInterval(() => {
+      remaining -= 1;
+      $("stretch-time").textContent = clock(Math.max(remaining, 0));
+      if (remaining <= 0) {
+        clearInterval(stretchTimer);
+        stretchTimer = null;
+        $("stretch-card").classList.add("hidden");
+        $("stretch-done-text").textContent = `Done with ${stretchState.name}?`;
+        $("stretch-done").classList.remove("hidden");
+      }
+    }, 1000);
+  }
+
+  async function logStretch() {
+    if (!stretchState || !state.sessionId) return;
+    try {
+      await api(`/api/sessions/${state.sessionId}/sets`, {
+        method: "POST",
+        body: JSON.stringify({ exercise_id: stretchState.exercise_id, duration_seconds: stretchState.seconds }),
+      });
+      toast(`Logged ${stretchState.name} · ${stretchState.seconds} s`);
+      stretchState = null;
+      stopStretchTimer();
+      await renderSession();
+    } catch (e) {
+      toast("Could not log it: " + e.message);
     }
   }
 
@@ -1453,6 +1570,17 @@
     $("btn-auth-switch").addEventListener("click", () =>
       openAuth(authMode === "signup" ? "login" : "signup")
     );
+
+    $("btn-stretch").addEventListener("click", startStretchTimer);
+    $("stretch-stop").addEventListener("click", () => {
+      stretchState = null;
+      stopStretchTimer();
+    });
+    $("stretch-yes").addEventListener("click", logStretch);
+    $("stretch-no").addEventListener("click", () => {
+      stretchState = null;
+      stopStretchTimer();
+    });
 
     $("btn-start").addEventListener("click", startSession);
     $("btn-voice").addEventListener("click", toggleVoice);

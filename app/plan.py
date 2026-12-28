@@ -145,6 +145,7 @@ DAY_FOCUSES = list(DAY_TEMPLATES)
 WARMUP_COUNT = 3
 COOLDOWN_COUNT = 3
 CORE_PER_DAY = 2
+STRETCH_SECONDS = 40   # how long each warm-up / cool-down stretch is held
 
 # Bodyweight upper-body movements ask for more upper-body strength to start with.
 # For a female user the beginner plan treats them as one level harder, so it picks
@@ -209,6 +210,26 @@ def effective_split(profile: dict, day_focus: dict | None = None) -> list[str]:
     return split
 
 
+TWEAK_RANGES = {
+    "cardio_min": (0, 30),
+    "rest_seconds": (30, 180),
+    "reps": (4, 20),
+    "sets": (2, 6),
+}
+
+
+def clean_tweaks(raw: dict | None) -> dict:
+    """Keep only the plan knobs we trust, inside sane ranges."""
+    out = {}
+    for key, (lo, hi) in TWEAK_RANGES.items():
+        try:
+            value = int((raw or {}).get(key))
+        except (TypeError, ValueError):
+            continue
+        out[key] = max(lo, min(hi, value))
+    return out
+
+
 def build_plan(profile: dict, exercises: list[dict], swaps: dict | None = None,
                day_focus: dict | None = None) -> dict:
     """A week of sessions for this profile: warm-up -> cardio -> main -> core -> cool-down.
@@ -220,11 +241,18 @@ def build_plan(profile: dict, exercises: list[dict], swaps: dict | None = None,
     goal = profile.get("goal") or "general_fitness"
     days = max(1, min(7, int(profile.get("days_per_week") or 3)))
 
-    shape = LEVEL_SHAPE.get(level, LEVEL_SHAPE["beginner"])
+    shape = dict(LEVEL_SHAPE.get(level, LEVEL_SHAPE["beginner"]))
     tweak = GOAL_TWEAK.get(goal, GOAL_TWEAK["general_fitness"])
     reps = max(5, shape["reps"] + tweak["reps"])
     rest = max(30, shape["rest"] + tweak["rest"])
     cardio_min = tweak["cardio_min"]
+    # tweaks the Token Factory review suggested and the user applied
+    applied = clean_tweaks(profile.get("plan_tweaks"))
+    if applied:
+        reps = applied.get("reps", reps)
+        rest = applied.get("rest_seconds", rest)
+        cardio_min = applied.get("cardio_min", cardio_min)
+        shape["sets"] = applied.get("sets", shape["sets"])
     level_num = LEVEL_NUM.get(level, 1)
     bump = GENDER_MIN_LEVEL_BUMP.get(profile.get("gender") or "", {})
 
@@ -264,7 +292,7 @@ def build_plan(profile: dict, exercises: list[dict], swaps: dict | None = None,
         for k in range(WARMUP_COUNT):
             ex = take("stretch", None, i + k, phase="warmup")
             if ex:
-                warmup.append({"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": 30, "sets": 1})
+                warmup.append({"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": STRETCH_SECONDS, "sets": 1})
 
         cardio_ex = take("cardio", None, i)
         cardio = None
@@ -306,7 +334,7 @@ def build_plan(profile: dict, exercises: list[dict], swaps: dict | None = None,
         for k in range(COOLDOWN_COUNT):
             ex = take("stretch", None, i + k, phase="cooldown")
             if ex:
-                cooldown.append({"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": 30, "sets": 1})
+                cooldown.append({"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": STRETCH_SECONDS, "sets": 1})
 
         minutes = 1.5 + day_cardio + 1.5
         for m in main:
@@ -339,6 +367,7 @@ def build_plan(profile: dict, exercises: list[dict], swaps: dict | None = None,
         "split": split,
         "core_mode": core_mode,
         "mode": "generated",
+        "tweaks": applied,
         "days": out_days,
     }
 
@@ -381,6 +410,8 @@ def next_up(plan_items: list[dict], logged_sets: list[dict]) -> dict | None:
                 "name": item.get("name") or item["exercise_id"],
                 "sets_done": done,
                 "sets_planned": planned,
+                "reps": item.get("reps"),
+                "duration_seconds": item.get("duration_seconds"),
             }
     return None
 
@@ -414,7 +445,7 @@ def build_custom_plan(profile: dict, exercises: list[dict], custom_days: list[di
         for k in range(WARMUP_COUNT):
             ex = take("stretch", None, i + k, phase="warmup")
             if ex:
-                warmup.append({"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": 30, "sets": 1})
+                warmup.append({"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": STRETCH_SECONDS, "sets": 1})
 
         cardio_ex = take("cardio", None, i)
         cardio = (
@@ -444,7 +475,7 @@ def build_custom_plan(profile: dict, exercises: list[dict], custom_days: list[di
         for k in range(COOLDOWN_COUNT):
             ex = take("stretch", None, i + k, phase="cooldown")
             if ex:
-                cooldown.append({"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": 30, "sets": 1})
+                cooldown.append({"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": STRETCH_SECONDS, "sets": 1})
 
         minutes = 1.5 + cardio_min + 1.5
         for m in main:
@@ -487,10 +518,14 @@ REVIEW_PROMPT = """You are a strength coach reviewing one person's workout week 
 You get their age, gender, goal, days per week, months of gym experience and their level,
 then the week itself: each day's main lifts (sets x reps, rest), core work and cardio minutes.
 Reply with JSON only, nothing else:
-{{"verdict": "ok" | "too much" | "too little", "notes": ["<short note>", "<short note>", "<short note>"]}}
+{{"verdict": "ok" | "too much" | "too little",
+  "notes": ["<short note>", "<short note>", "<short note>"],
+  "tweaks": {{"cardio_min": <int 0-30>, "rest_seconds": <int 30-180>, "reps": <int 4-20>, "sets": <int 2-6>}}}}
 Each note is one sentence under 20 words, specific to this week (for example the cardio time,
 the rest time, or a day that looks heavy for the level). Do not invent injuries or medical
-history and do not give medical advice."""
+history and do not give medical advice.
+In "tweaks" put only the knobs you would actually change to fix the week, and leave the rest out.
+If the week is fine, send an empty object for tweaks."""
 
 
 def plan_summary_text(profile: dict, plan_data: dict) -> str:
@@ -529,4 +564,9 @@ def review_plan(profile: dict, plan_data: dict) -> dict:
     if verdict not in ("ok", "too much", "too little"):
         verdict = "ok" if not verdict else verdict
     notes = [str(n).strip() for n in (data.get("notes") or []) if str(n).strip()][:4]
-    return {"model": REVIEW_MODEL, "verdict": verdict, "notes": notes}
+    return {
+        "model": REVIEW_MODEL,
+        "verdict": verdict,
+        "notes": notes,
+        "tweaks": clean_tweaks(data.get("tweaks")),
+    }

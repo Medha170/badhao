@@ -22,9 +22,9 @@ from fastapi.staticfiles import StaticFiles
 
 from . import auth, db, plan, sarvam, summary, voice
 from .schemas import (CustomPlanIn, DayFocusIn, ExerciseIn, LoginIn, PlanModeIn, ProfileIn,
-                      SessionIn, SetIn, SignupIn, SpeakIn, SplitIn, SwapIn, TranslateIn)
+                      SessionIn, SetIn, SignupIn, SpeakIn, SplitIn, SwapIn, TranslateIn, TweaksIn)
 
-__version__ = "0.17.0"
+__version__ = "0.18.0"
 
 AUTH_COOKIE = "badhao_auth"
 AUTH_MAX_AGE = 60 * 60 * 24 * 30   # 30 days
@@ -289,6 +289,7 @@ def list_exercises(
                 "primary_muscles": ex["primary_muscles"],
                 "equipment": ex["equipment"],
                 "measure": ex["measure"],
+                "kind": ex["kind"],
             }
         )
     return {"count": len(out), "exercises": out}
@@ -668,6 +669,22 @@ def set_custom_plan(body: CustomPlanIn, conn: sqlite3.Connection = Depends(get_c
         days.append({"title": d.title.strip() or f"My day {i}", "exercises": items})
     db.set_profile(conn, "custom_plan", json.dumps(days))
     db.set_profile(conn, "plan_mode", "custom")
+    conn.commit()
+    return get_plan(conn)
+
+
+@app.post("/api/plan/tweaks")
+def set_plan_tweaks(body: TweaksIn, conn: sqlite3.Connection = Depends(get_conn)):
+    """Apply the review's suggestions to the generated plan (clamped to sane ranges)."""
+    tweaks = plan.clean_tweaks(body.tweaks)
+    db.set_profile(conn, "plan_tweaks", json.dumps(tweaks) if tweaks else "")
+    conn.commit()
+    return get_plan(conn)
+
+
+@app.delete("/api/plan/tweaks")
+def clear_plan_tweaks(conn: sqlite3.Connection = Depends(get_conn)):
+    db.set_profile(conn, "plan_tweaks", "")
     conn.commit()
     return get_plan(conn)
 

@@ -448,3 +448,52 @@ def test_a_failed_review_is_reported_not_swallowed(client, monkeypatch):
     r = client.post("/api/plan/review")
     assert r.status_code == 502
     assert "Token Factory review failed" in r.json()["detail"]
+
+
+# ------------------------------------------------------------------ polish after a full run
+def test_stretches_are_forty_seconds(client):
+    _save(client)
+    day = client.get("/api/plan").json()["days"][0]
+    assert all(w["duration_seconds"] == 40 for w in day["warmup"])
+    assert all(c["duration_seconds"] == 40 for c in day["cooldown"])
+
+
+def test_next_up_carries_the_prescription(client):
+    _save(client)
+    day = client.get("/api/plan").json()["days"][0]
+    items = [{"exercise_id": w["exercise_id"], "name": w["name"], "sets": 1,
+              "duration_seconds": w["duration_seconds"]} for w in day["warmup"]]
+    items += [{"exercise_id": m["exercise_id"], "name": m["name"], "sets": m["sets"],
+               "reps": m.get("reps"), "duration_seconds": m.get("duration_seconds")} for m in day["main"]]
+    sid = client.post("/api/sessions", json={"plan": items}).json()["id"]
+    nu = client.get(f"/api/sessions/{sid}").json()["next_up"]
+    assert nu["duration_seconds"] == 40 and nu["reps"] is None   # the first warm-up stretch
+
+
+def test_review_tweaks_can_be_applied_and_cleared(client, monkeypatch):
+    from app import sarvam
+
+    monkeypatch.setattr(sarvam, "chat", lambda *a, **k: (
+        '{"verdict": "too much", "notes": ["Cardio is long."], '
+        '"tweaks": {"cardio_min": 4, "rest_seconds": 120, "reps": 99}}'
+    ))
+    _save(client, goal="fat_loss", days_per_week=3)
+    before = client.get("/api/plan").json()
+    assert before["cardio_min"] == 12
+
+    review = client.post("/api/plan/review").json()
+    assert review["tweaks"] == {"cardio_min": 4, "rest_seconds": 120, "reps": 20}   # 99 clamped to 20
+
+    after = client.post("/api/plan/tweaks", json={"tweaks": review["tweaks"]}).json()
+    assert after["cardio_min"] == 4 and after["rest_seconds"] == 120 and after["reps"] == 20
+    assert after["tweaks"] == {"cardio_min": 4, "rest_seconds": 120, "reps": 20}
+
+    cleared = client.delete("/api/plan/tweaks").json()
+    assert cleared["cardio_min"] == 12 and cleared["tweaks"] == {}
+
+
+def test_exercise_list_says_what_kind_each_one_is(client):
+    exs = {e["id"]: e for e in client.get("/api/exercises").json()["exercises"]}
+    assert exs["plank"]["kind"] == "lift"
+    assert exs["arm-circles"]["kind"] == "stretch"
+    assert exs["treadmill"]["kind"] == "cardio"

@@ -29,7 +29,8 @@ At the end of a session it adds up what you did: total weight lifted, personal b
   - *substep 4 (first half)*: **Start this day** turns a plan day into a session — Today shows "Next up: Arm Circles · set 1 of 1", pre-picks the lift, and after each set Bulbul says "Next up: Hip Circles" before the rest countdown. **Change focus** re-focuses a day (e.g. Lower body → Arms day) and remembers it.
   - *substep 4 (second half)*: **Week split** — pick a focus for each day (full body, upper, lower, push, pull, legs, core, arms) and whether core is **every day** or gets **its own day**. **My own plan** — build your own days from the library (sets, reps or seconds) and Badhao wraps them in the same warm-up, cardio and cool-down; switch between *Badhao's plan* and *My own plan* any time.
   - **tabs**: *Week split* (draft editor — nothing saves until **Save split**), *Badhao's plan* (the generated week + **Review my plan**), *My own plan* (your own days and the builder).
-  - **Review my plan** — Token Factory (`glm5.3-flash`) reads the week with your details and replies with a verdict (ok / too much / too little) and 2–3 notes on feasibility.
+  - **Review my plan** — Token Factory (`glm5.3-flash`) reads the week with your details and replies with a verdict (ok / too much / too little), 2–3 notes, and optional **tweaks** (cardio minutes, rest, reps, sets). *Apply to my plan* folds them in (clamped to sane ranges); *Clear tweaks* undoes it.
+  - **Stretch timer**: when the next-up exercise is timed (a stretch, a hold, a cardio block) a "Start 40 s timer" button counts down and then asks "Done with Arm Circles?" — *Yes, log it* writes the set. Stretches are 40 s now, and only timed lifts say "hold".
   - the details form hides behind **Edit details** once saved.
 - **Accounts**: sign up with email + username + password (or sign in with either), a 30-day httpOnly cookie session, and everything — profile, plan, sessions, swaps — is per user. Signing up claims whatever was built anonymously before. Passwords are PBKDF2-hashed; the password hash never leaves the server. The whole app sits behind the sign-in page; **Continue with Google** appears when `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are set.
 - **Open library**: 61 seeded exercises (49 lifts, 6 cardio machines, 12 stretches), and you can add your own from Coach → *Add a lift* (name, muscles, cues); a new lift is in the dropdown and matched by voice straight away
@@ -64,7 +65,7 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs for the interactive API docs.
 
 ```bash
-pytest -q          # 81 tests, all green
+pytest -q          # 85 tests, all green
 ```
 
 Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
@@ -80,7 +81,7 @@ Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow brows
 
 Notes:
 - A free instance sleeps when idle; the first visit after a nap takes a little while to wake.
-- On the free plan the disk is ephemeral: the SQLite file is rebuilt and reseeded (61 exercises) whenever the service restarts, so logged sessions do not survive a restart. Fine for a demo.
+- On the free plan the disk is ephemeral: the SQLite file is rebuilt and reseeded (61 exercises) whenever the service restarts **or spins down after 15 idle minutes** — accounts, sessions and plans go with it. That is why a sign-in can be needed again the next day. Workarounds: ping the service every ~10 minutes with a free uptime monitor so it never sleeps, or move the database to Render Postgres / attach a disk on a paid instance.
 - `Dockerfile` is in the repo if you would rather use Hugging Face Spaces, Fly or Railway.
 
 ## Android app (PWABuilder)
