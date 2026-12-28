@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.onrender.badhao.twa",
+        "sha256_cert_fingerprints": ["94:17:D0:17:74:EC:64:D8:48:71:6D:C9:27:D3:4F:80:C5:DE:7D:C6:F1:E6:26:7E:F5:5A:16:FE:06:99:48:75"]
+      }
+    }]
