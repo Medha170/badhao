@@ -740,8 +740,14 @@
     }
 
     const reviewBox = el("div", { class: "review-box hidden" });
+    const langSel = reviewLanguageSelect();
     const actions = [
-      el("button", { class: "chip-btn", text: "Review my plan", onclick: () => reviewPlan(reviewBox) }),
+      langSel,
+      el("button", {
+        class: "chip-btn",
+        text: "Review my plan",
+        onclick: () => reviewPlan(reviewBox, langSel.value),
+      }),
     ];
     if (p.swaps && Object.keys(p.swaps).length) {
       actions.push(el("button", { class: "chip-btn", text: "Reset swaps", onclick: resetSwaps }));
@@ -757,11 +763,31 @@
 
   function renderCustomTab(body, p) {
     if (p.mode === "custom" && p.days.length) {
-      body.appendChild(
-        el("div", { class: "day-actions" }, [
-          el("button", { class: "chip-btn", text: "Add a day", onclick: () => openCustomBuilder() }),
-        ])
-      );
+      const tweaked = p.tweaks && Object.keys(p.tweaks).length;
+      if (tweaked) {
+        const t = Object.entries(p.tweaks)
+          .map(([k, v]) => `${k.replace("_", " ")} ${v}`)
+          .join(" · ");
+        body.appendChild(el("p", { class: "muted small", text: `Review tweaks applied: ${t}` }));
+      }
+
+      const reviewBox = el("div", { class: "review-box hidden" });
+      const langSel = reviewLanguageSelect();
+      const actions = [
+        langSel,
+        el("button", {
+          class: "chip-btn",
+          text: "Review my plan",
+          onclick: () => reviewPlan(reviewBox, langSel.value),
+        }),
+        el("button", { class: "chip-btn", text: "Add a day", onclick: () => openCustomBuilder() }),
+      ];
+      if (tweaked) {
+        actions.push(el("button", { class: "chip-btn", text: "Clear tweaks", onclick: clearTweaks }));
+      }
+      body.appendChild(el("div", { class: "day-actions" }, actions));
+      body.appendChild(reviewBox);
+
       for (const d of p.days) body.appendChild(dayCard(d, p));
       return;
     }
@@ -832,7 +858,17 @@
     }
   }
 
-  async function reviewPlan(box) {
+  function reviewLanguageSelect() {
+    const sel = el("select", { class: "review-lang" });
+    for (const l of LANGUAGES) {
+      const o = el("option", { value: l.code, text: l.label });
+      if (l.code === (state.lang || "en-IN")) o.selected = true;
+      sel.appendChild(o);
+    }
+    return sel;
+  }
+
+  async function reviewPlan(box, language_code = "en-IN") {
     box.classList.remove("hidden");
     box.replaceChildren(
       el("p", { class: "muted small", text: "Reviewing your week with Token Factory (GLM-5.3 Flash)…" })
@@ -840,7 +876,7 @@
     try {
       const r = await api("/api/plan/review", {
         method: "POST",
-        body: JSON.stringify({ language_code: state.lang || "en-IN" }),
+        body: JSON.stringify({ language_code: language_code || "en-IN" }),
       });
       box.replaceChildren();
       box.appendChild(

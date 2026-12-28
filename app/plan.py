@@ -419,11 +419,16 @@ def build_custom_plan(profile: dict, exercises: list[dict], custom_days: list[di
     """Substep 4b: the user's own routine, wrapped in the same warm-up, cardio and cool-down."""
     level = profile.get("level") or "beginner"
     goal = profile.get("goal") or "general_fitness"
-    shape = LEVEL_SHAPE.get(level, LEVEL_SHAPE["beginner"])
+    shape = dict(LEVEL_SHAPE.get(level, LEVEL_SHAPE["beginner"]))
     tweak = GOAL_TWEAK.get(goal, GOAL_TWEAK["general_fitness"])
     reps_default = max(5, shape["reps"] + tweak["reps"])
     rest = max(30, shape["rest"] + tweak["rest"])
     cardio_min = tweak["cardio_min"]
+    applied = clean_tweaks(profile.get("plan_tweaks"))
+    if applied:
+        reps_default = applied.get("reps", reps_default)
+        rest = applied.get("rest_seconds", rest)
+        shape["sets"] = applied.get("sets", shape["sets"])
     level_num = LEVEL_NUM.get(level, 1)
     by_id = {e["id"]: e for e in exercises}
 
@@ -457,17 +462,19 @@ def build_custom_plan(profile: dict, exercises: list[dict], custom_days: list[di
             ex = by_id.get(it.get("exercise_id"))
             if ex is None:
                 continue
+            # an applied review tweak overrides the numbers typed in the builder
+            sets = int(applied["sets"]) if "sets" in applied else int(it.get("sets") or shape["sets"])
             item = {
                 "exercise_id": ex["id"],
                 "name": ex["name"],
                 "pattern": ex["pattern"],
-                "sets": int(it.get("sets") or shape["sets"]),
+                "sets": sets,
                 "rest_seconds": rest,
             }
             if ex["measure"] == "duration":
                 item["duration_seconds"] = int(it.get("duration_seconds") or shape["hold"])
             else:
-                item["reps"] = int(it.get("reps") or reps_default)
+                item["reps"] = int(applied["reps"]) if "reps" in applied else int(it.get("reps") or reps_default)
             main.append(item)
 
         cooldown = []
@@ -504,6 +511,7 @@ def build_custom_plan(profile: dict, exercises: list[dict], custom_days: list[di
         "split": ["custom"] * len(out_days),
         "core_mode": "custom",
         "mode": "custom",
+        "tweaks": applied,
         "days": out_days,
     }
 

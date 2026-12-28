@@ -571,3 +571,30 @@ def test_a_prism_failure_is_reported(client, monkeypatch):
     client.post(f"/api/sessions/{sid}/sets", json={"exercise_id": "lat-pulldown", "weight_kg": 40, "reps": 10})
     r = client.post("/api/exercises/lat-pulldown/next-weight")
     assert r.status_code == 502 and "Prism failed" in r.json()["detail"]
+
+
+def test_the_review_works_on_the_users_own_plan_too(client, monkeypatch):
+    from app import sarvam
+
+    seen = {}
+
+    def fake(messages, **kw):
+        seen["prompt"] = messages[-1]["content"]
+        return '{"verdict": "too little", "notes": ["Add a second day."], "tweaks": {"sets": 4}}'
+
+    monkeypatch.setattr(sarvam, "chat", fake)
+    _save(client, days_per_week=2)
+    client.put("/api/plan/custom", json={"days": [
+        {"title": "My push day", "exercises": [{"exercise_id": "barbell-bench-press", "sets": 3, "reps": 8}]},
+    ]})
+
+    r = client.post("/api/plan/review")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["verdict"] == "too little" and body["tweaks"] == {"sets": 4}
+    assert "My push day" in seen["prompt"]          # the model saw the user's own plan
+
+    applied = client.post("/api/plan/tweaks", json={"tweaks": body["tweaks"]}).json()
+    assert applied["mode"] == "custom"
+    assert applied["days"][0]["main"][0]["sets"] == 4   # the tweak overrides the typed 3
+    assert applied["tweaks"] == {"sets": 4}
