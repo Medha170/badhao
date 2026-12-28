@@ -97,3 +97,51 @@ def test_signing_up_claims_what_was_built_anonymously(make_client):
     assert c.get("/api/profile").json()["age"] == 22
     assert c.get("/api/plan").status_code == 200
     assert any(s["id"] == sid for s in c.get("/api/sessions").json()["sessions"])
+
+
+# ------------------------------------------------------------------ Google sign-in
+def test_google_sign_in_needs_keys(make_client, monkeypatch):
+    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
+    c = make_client()
+    assert c.get("/api/auth/google/start", follow_redirects=False).status_code == 400
+    assert c.get("/api/auth/me").json()["google"] is False
+
+
+def test_google_sign_in_creates_then_reuses_the_account(make_client, monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret")
+    from app import auth
+
+    c = make_client()
+    assert c.get("/api/auth/me").json()["google"] is True
+
+    r = c.get("/api/auth/google/start", follow_redirects=False)
+    assert r.status_code == 302
+    loc = r.headers["location"]
+    assert loc.startswith("https://accounts.google.com/o/oauth2/v2/auth?")
+    assert "client_id=cid" in loc and "redirect_uri=" in loc and "state=" in loc
+    state = loc.split("state=")[1].split("&")[0]
+
+    monkeypatch.setattr(auth, "google_exchange", lambda code, uri: {"email": "g@gmail.com", "name": "G User"})
+    cb = c.get(f"/api/auth/google/callback?code=abc&state={state}", follow_redirects=False)
+    assert cb.status_code == 302 and cb.headers["location"] == "/"
+
+    me = c.get("/api/auth/me").json()["user"]
+    assert me["email"] == "g@gmail.com" and me["username"] == "g_user"
+
+    # the same Google account signs in again -> same user
+    r2 = c.get("/api/auth/google/start", follow_redirects=False)
+    state2 = r2.headers["location"].split("state=")[1].split("&")[0]
+    cb2 = c.get(f"/api/auth/google/callback?code=abc&state={state2}", follow_redirects=False)
+    assert cb2.status_code == 302
+    assert c.get("/api/auth/me").json()["user"]["id"] == me["id"]
+
+
+def test_google_callback_rejects_a_bad_state_and_handles_denial(make_client, monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret")
+    c = make_client()
+    assert c.get("/api/auth/google/callback?code=abc&state=nope", follow_redirects=False).status_code == 400
+    denied = c.get("/api/auth/google/callback?error=access_denied", follow_redirects=False)
+    assert denied.status_code == 302 and denied.headers["location"].startswith("/?auth_error=google")

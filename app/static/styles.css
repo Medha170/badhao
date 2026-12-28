@@ -294,3 +294,24 @@ button.ghost {
 .plan-tab-body { display: flex; flex-direction: column; }
 .review-box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 6px 0 8px; }
 .review-note { margin: 6px 0 0; }
+
+/* ---------------------------------------------------------------- the sign-in gate */
+body.signed-out .nav,
+body.signed-out .stamp,
+body.signed-out #btn-auth { display: none; }
+body.signed-out { padding-bottom: 24px; }
+.google-btn {
+  font: inherit;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  text-align: center;
+  text-decoration: none;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-top: 10px;
+  font-weight: 700;
+}

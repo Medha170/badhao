@@ -31,7 +31,7 @@ At the end of a session it adds up what you did: total weight lifted, personal b
   - **tabs**: *Week split* (draft editor — nothing saves until **Save split**), *Badhao's plan* (the generated week + **Review my plan**), *My own plan* (your own days and the builder).
   - **Review my plan** — Token Factory (`glm5.3-flash`) reads the week with your details and replies with a verdict (ok / too much / too little) and 2–3 notes on feasibility.
   - the details form hides behind **Edit details** once saved.
-- **Accounts**: sign up with email + username + password (or sign in with either), a 30-day httpOnly cookie session, and everything — profile, plan, sessions, swaps — is per user. Signing up claims whatever was built anonymously before. Passwords are PBKDF2-hashed; the password hash never leaves the server. The app still works without an account.
+- **Accounts**: sign up with email + username + password (or sign in with either), a 30-day httpOnly cookie session, and everything — profile, plan, sessions, swaps — is per user. Signing up claims whatever was built anonymously before. Passwords are PBKDF2-hashed; the password hash never leaves the server. The whole app sits behind the sign-in page; **Continue with Google** appears when `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are set.
 - **Open library**: 61 seeded exercises (49 lifts, 6 cardio machines, 12 stretches), and you can add your own from Coach → *Add a lift* (name, muscles, cues); a new lift is in the dropdown and matched by voice straight away
 - **API**: exercise library, sessions, sets, summary, profile, voice parse, speak
 
@@ -64,7 +64,7 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs for the interactive API docs.
 
 ```bash
-pytest -q          # 77 tests, all green
+pytest -q          # 80 tests, all green
 ```
 
 Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
@@ -106,7 +106,9 @@ Notes:
 | POST | `/api/auth/signup` | email + username + password → account + cookie session |
 | POST | `/api/auth/login` | email or username + password → cookie session |
 | POST | `/api/auth/logout` | drop the session |
-| GET | `/api/auth/me` | the signed-in user, or `null` |
+| GET | `/api/auth/me` | the signed-in user (or `null`) and whether Google sign-in is configured |
+| GET | `/api/auth/google/start` | redirect to Google's consent screen (sets a state cookie) |
+| GET | `/api/auth/google/callback` | Google sends the browser back here → account + cookie, redirect to `/` |
 | DELETE | `/api/plan/swaps` | clear every swap |
 | POST | `/api/sessions` | start a workout session (optionally with a `plan` of exercises to walk through) |
 | GET | `/api/sessions` | recent sessions with sets and tonnage |

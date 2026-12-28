@@ -8,24 +8,27 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import sqlite3
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import auth, db, plan, sarvam, summary, voice
 from .schemas import (CustomPlanIn, DayFocusIn, ExerciseIn, LoginIn, PlanModeIn, ProfileIn,
                       SessionIn, SetIn, SignupIn, SpeakIn, SplitIn, SwapIn, TranslateIn)
 
-__version__ = "0.15.0"
+__version__ = "0.16.0"
 
 AUTH_COOKIE = "badhao_auth"
 AUTH_MAX_AGE = 60 * 60 * 24 * 30   # 30 days
+OAUTH_STATE_COOKIE = "badhao_oauth_state"
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -79,6 +82,22 @@ def get_conn(request: Request):
         conn.close()
 
 
+def _claim_anonymous(conn: sqlite3.Connection, user_id: int) -> None:
+    """Hand whatever was built before signing in over to the new account."""
+    conn.execute(
+        "INSERT OR REPLACE INTO profile (user_id, key, value) "
+        "SELECT ?, key, value FROM profile WHERE user_id = 0",
+        (user_id,),
+    )
+    conn.execute("UPDATE sessions SET user_id = ? WHERE user_id = 0", (user_id,))
+
+
+def _google_redirect_uri(request: Request) -> str:
+    return os.environ.get("GOOGLE_REDIRECT_URI") or (
+        str(request.base_url).rstrip("/") + "/api/auth/google/callback"
+    )
+
+
 def _set_auth_cookie(response: Response, token: str) -> None:
     response.set_cookie(
         AUTH_COOKIE, token, max_age=AUTH_MAX_AGE, httponly=True, samesite="lax", path="/"
@@ -102,13 +121,7 @@ def signup(body: SignupIn, response: Response, conn: sqlite3.Connection = Depend
     except sqlite3.IntegrityError:
         raise HTTPException(status_code=409, detail="That email or username is already taken")
 
-    # carry over the anonymous profile and sessions to the new account
-    conn.execute(
-        "INSERT OR REPLACE INTO profile (user_id, key, value) "
-        "SELECT ?, key, value FROM profile WHERE user_id = 0",
-        (user["id"],),
-    )
-    conn.execute("UPDATE sessions SET user_id = ? WHERE user_id = 0", (user["id"],))
+    _claim_anonymous(conn, user["id"])
 
     token = auth.new_token(conn, user["id"])
     conn.commit()
@@ -140,7 +153,61 @@ def logout(request: Request, response: Response, conn: sqlite3.Connection = Depe
 @app.get("/api/auth/me")
 def me(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
     user = auth.user_for_token(conn, request.cookies.get(AUTH_COOKIE))
-    return {"user": auth.public(user) if user else None}
+    return {"user": auth.public(user) if user else None, "google": auth.google_configured()}
+
+
+@app.get("/api/auth/google/start")
+def google_start(request: Request):
+    """Send the browser to Google's consent screen."""
+    if not auth.google_configured():
+        raise HTTPException(
+            status_code=400,
+            detail="Google sign-in is not configured: set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET",
+        )
+    state_token = secrets.token_urlsafe(16)
+    query = urlencode(
+        {
+            "client_id": os.environ["GOOGLE_CLIENT_ID"],
+            "redirect_uri": _google_redirect_uri(request),
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state_token,
+            "prompt": "select_account",
+        }
+    )
+    resp = RedirectResponse(f"{auth.GOOGLE_AUTH_URL}?{query}", status_code=302)
+    resp.set_cookie(
+        OAUTH_STATE_COOKIE, state_token, max_age=600, httponly=True, samesite="lax", path="/"
+    )
+    return resp
+
+
+@app.get("/api/auth/google/callback")
+def google_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    """Google sends the browser back here with ?code — trade it for the account, set the cookie."""
+    if error or not code:
+        return RedirectResponse("/?auth_error=google", status_code=302)
+    expected = request.cookies.get(OAUTH_STATE_COOKIE)
+    if not state or not expected or state != expected:
+        raise HTTPException(status_code=400, detail="Google sign-in expired — go back and try again")
+    try:
+        profile = auth.google_exchange(code, _google_redirect_uri(request))
+    except Exception as exc:  # network, bad code, no email — tell the user plainly
+        raise HTTPException(status_code=502, detail=f"Google sign-in failed: {exc}")
+    user = auth.find_or_create_google_user(conn, profile["email"], profile.get("name", ""))
+    _claim_anonymous(conn, user["id"])
+    token = auth.new_token(conn, user["id"])
+    conn.commit()
+    resp = RedirectResponse("/", status_code=302)
+    _set_auth_cookie(resp, token)
+    resp.delete_cookie(OAUTH_STATE_COOKIE, path="/")
+    return resp
 
 
 def _session_or_404(conn: sqlite3.Connection, session_id: int) -> sqlite3.Row:

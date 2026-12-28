@@ -1336,6 +1336,13 @@
     show("auth");
   }
 
+  function gateToAuth() {
+    document.body.classList.add("signed-out");
+    document.querySelectorAll(".view").forEach((v) => v.classList.add("hidden"));
+    renderAuth();
+    $("view-auth").classList.remove("hidden");
+  }
+
   async function submitAuth(evt) {
     evt.preventDefault();
     try {
@@ -1360,6 +1367,7 @@
       renderAuthButton();
       $("auth-password").value = "";
       toast(authMode === "signup" ? `Welcome, ${r.user.username}` : `Signed in as ${r.user.username}`);
+      document.body.classList.remove("signed-out");
       show("today");
       await afterAuthChange();
     } catch (e) {
@@ -1375,6 +1383,7 @@
     renderAuthButton();
     toast("Signed out");
     await afterAuthChange();
+    gateToAuth();
   }
 
   async function afterAuthChange() {
@@ -1412,10 +1421,16 @@
     try {
       const me = await api("/api/auth/me");
       state.user = me.user;
+      $("btn-google").classList.toggle("hidden", !me.google);
     } catch (_) {
       state.user = null;
     }
     renderAuthButton();
+
+    if (new URLSearchParams(location.search).get("auth_error")) {
+      toast("Google sign-in was cancelled");
+      history.replaceState(null, "", "/");
+    }
 
     const saved = localStorage.getItem("badhao_session");
     if (saved) {
@@ -1480,6 +1495,8 @@
         if (view === "history") loadHistory();
       });
     });
+
+    if (!state.user) gateToAuth();   // everything sits behind the sign-in page
   }
 
   boot();

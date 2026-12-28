@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import secrets
 import sqlite3
@@ -66,3 +67,71 @@ def user_for_token(conn: sqlite3.Connection, token: str | None) -> sqlite3.Row |
         "SELECT u.* FROM auth_tokens t JOIN users u ON u.id = t.user_id WHERE t.token = ?",
         (token,),
     ).fetchone()
+
+
+# ------------------------------------------------------------------ Google sign-in
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
+
+
+def google_configured() -> bool:
+    return bool(os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET"))
+
+
+def google_exchange(code: str, redirect_uri: str) -> dict:
+    """Trade the ?code for a token, then read the Google profile (email, name)."""
+    import httpx
+
+    client_id = os.environ["GOOGLE_CLIENT_ID"]
+    client_secret = os.environ["GOOGLE_CLIENT_SECRET"]
+    with httpx.Client(timeout=30.0) as client:
+        tok = client.post(
+            GOOGLE_TOKEN_URL,
+            data={
+                "code": code,
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            },
+        )
+        if tok.status_code != 200:
+            raise ValueError(f"Google token exchange failed: {tok.status_code} {tok.text[:200]}")
+        access_token = tok.json().get("access_token")
+        if not access_token:
+            raise ValueError("Google returned no access token")
+        info = client.get(GOOGLE_USERINFO_URL, headers={"Authorization": f"Bearer {access_token}"})
+        if info.status_code != 200:
+            raise ValueError(f"Google profile fetch failed: {info.status_code}")
+        data = info.json()
+    if not data.get("email"):
+        raise ValueError("Google account has no email")
+    return {"email": data["email"], "name": data.get("name", "")}
+
+
+def unique_username(conn: sqlite3.Connection, base: str) -> str:
+    """A free username made from an email's local part."""
+    cleaned = re.sub(r"[^a-z0-9_]", "", base.lower())[:16] or "user"
+    if len(cleaned) < 3:
+        cleaned = f"{cleaned}_user"
+    name = cleaned
+    i = 1
+    while conn.execute("SELECT 1 FROM users WHERE lower(username) = ?", (name,)).fetchone():
+        i += 1
+        name = f"{cleaned[:16]}{i}"
+    return name
+
+
+def find_or_create_google_user(conn: sqlite3.Connection, email: str, name: str) -> sqlite3.Row:
+    """Sign in an existing account by email, or make one (no password) for a new Google user."""
+    email = email.strip().lower()
+    row = conn.execute("SELECT * FROM users WHERE lower(email) = ?", (email,)).fetchone()
+    if row:
+        return row
+    username = unique_username(conn, email.split("@")[0])
+    cur = conn.execute(
+        "INSERT INTO users (email, username, password_hash, created_at) VALUES (?, ?, ?, ?)",
+        (email, username, "google$", datetime.now(timezone.utc).isoformat()),
+    )
+    return conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
