@@ -97,7 +97,10 @@ def google_exchange(code: str, redirect_uri: str) -> dict:
             },
         )
         if tok.status_code != 200:
-            raise ValueError(f"Google token exchange failed: {tok.status_code} {tok.text[:200]}")
+            raise ValueError(
+                f"Google token exchange failed ({tok.status_code}): {tok.text[:200]} "
+                f"[redirect_uri sent: {redirect_uri}]"
+            )
         access_token = tok.json().get("access_token")
         if not access_token:
             raise ValueError("Google returned no access token")

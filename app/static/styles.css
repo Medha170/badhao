@@ -315,3 +315,6 @@ body.signed-out { padding-bottom: 24px; }
   margin-top: 10px;
   font-weight: 700;
 }
+
+.topbar-right { display: flex; align-items: center; gap: 8px; }
+.user-chip { font-size: 13px; font-weight: 700; color: var(--text); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

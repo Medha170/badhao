@@ -115,6 +115,7 @@ def test_google_sign_in_creates_then_reuses_the_account(make_client, monkeypatch
 
     c = make_client()
     assert c.get("/api/auth/me").json()["google"] is True
+    assert c.get("/api/auth/me").json()["google_redirect_uri"].endswith("/api/auth/google/callback")
 
     r = c.get("/api/auth/google/start", follow_redirects=False)
     assert r.status_code == 302

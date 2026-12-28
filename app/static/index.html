@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#0f0e0c" />
   <title>Badhao — ek aur set, ek aur kilo</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20" />
+  <link rel="stylesheet" href="/static/styles.css?v=21" />
 </head>
 <body>
   <header class="topbar">
@@ -13,7 +13,11 @@
       <div class="brand">BADHAO</div>
       <div class="tagline">ek aur set, ek aur kilo</div>
     </div>
-    <button id="btn-auth" class="auth-btn" type="button">Sign in</button>
+    <div class="topbar-right">
+      <span id="user-chip" class="user-chip hidden"></span>
+      <button id="btn-signout" class="auth-btn hidden" type="button">Sign out</button>
+      <button id="btn-auth" class="auth-btn" type="button">Sign in</button>
+    </div>
   </header>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
@@ -208,6 +212,7 @@
         <button class="primary" type="submit" id="auth-submit">Sign in</button>
       </form>
       <a id="btn-google" class="ghost google-btn hidden" href="/api/auth/google/start">Continue with Google</a>
+      <p id="google-hint" class="muted small hidden"></p>
       <button id="btn-auth-switch" class="ghost" type="button">New here? Create an account</button>
     </section>
 
@@ -228,8 +233,8 @@
     <button data-view="history">History</button>
   </nav>
 
-  <footer class="stamp">Badhao v0.16.0 · UI build 28 Dec 2026</footer>
+  <footer class="stamp">Badhao v0.17.0 · UI build 28 Dec 2026</footer>
 
-  <script src="/static/app.js?v=21"></script>
+  <script src="/static/app.js?v=22"></script>
 </body>
 </html>

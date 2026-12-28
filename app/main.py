@@ -153,7 +153,12 @@ def logout(request: Request, response: Response, conn: sqlite3.Connection = Depe
 @app.get("/api/auth/me")
 def me(request: Request, conn: sqlite3.Connection = Depends(get_conn)):
     user = auth.user_for_token(conn, request.cookies.get(AUTH_COOKIE))
-    return {"user": auth.public(user) if user else None, "google": auth.google_configured()}
+    return {
+        "user": auth.public(user) if user else None,
+        "google": auth.google_configured(),
+        # shown on the sign-in screen so it can be matched against Google Cloud Console
+        "google_redirect_uri": _google_redirect_uri(request) if auth.google_configured() else None,
+    }
 
 
 @app.get("/api/auth/google/start")

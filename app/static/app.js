@@ -1316,7 +1316,11 @@
   let authMode = "login";
 
   function renderAuthButton() {
-    $("btn-auth").textContent = state.user ? state.user.username : "Sign in";
+    const signedIn = !!state.user;
+    $("user-chip").textContent = signedIn ? state.user.username : "";
+    $("user-chip").classList.toggle("hidden", !signedIn);
+    $("btn-signout").classList.toggle("hidden", !signedIn);
+    $("btn-auth").classList.toggle("hidden", signedIn);
   }
 
   function renderAuth() {
@@ -1422,6 +1426,8 @@
       const me = await api("/api/auth/me");
       state.user = me.user;
       $("btn-google").classList.toggle("hidden", !me.google);
+      $("google-hint").classList.toggle("hidden", !me.google);
+      $("google-hint").textContent = me.google ? `Redirect URI: ${me.google_redirect_uri}` : "";
     } catch (_) {
       state.user = null;
     }
@@ -1443,10 +1449,8 @@
       }
     }
 
-    $("btn-auth").addEventListener("click", () => {
-      if (state.user) logout();
-      else openAuth("login");
-    });
+    $("btn-auth").addEventListener("click", () => openAuth("login"));
+    $("btn-signout").addEventListener("click", logout);
     $("form-auth").addEventListener("submit", submitAuth);
     $("btn-auth-switch").addEventListener("click", () =>
       openAuth(authMode === "signup" ? "login" : "signup")
