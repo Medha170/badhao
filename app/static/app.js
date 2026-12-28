@@ -1426,8 +1426,6 @@
       const me = await api("/api/auth/me");
       state.user = me.user;
       $("btn-google").classList.toggle("hidden", !me.google);
-      $("google-hint").classList.toggle("hidden", !me.google);
-      $("google-hint").textContent = me.google ? `Redirect URI: ${me.google_redirect_uri}` : "";
     } catch (_) {
       state.user = null;
     }
