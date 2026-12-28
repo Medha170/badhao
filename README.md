@@ -64,7 +64,7 @@ uvicorn app.main:app --reload
 Open http://127.0.0.1:8000/docs for the interactive API docs.
 
 ```bash
-pytest -q          # 80 tests, all green
+pytest -q          # 81 tests, all green
 ```
 
 Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow browser window.
@@ -82,6 +82,17 @@ Notes:
 - A free instance sleeps when idle; the first visit after a nap takes a little while to wake.
 - On the free plan the disk is ephemeral: the SQLite file is rebuilt and reseeded (61 exercises) whenever the service restarts, so logged sessions do not survive a restart. Fine for a demo.
 - `Dockerfile` is in the repo if you would rather use Hugging Face Spaces, Fly or Railway.
+
+## Android app (PWABuilder)
+
+The site is a PWA already: `/manifest.webmanifest`, icons (`app/static/icon-*.png`) and a service worker at `/sw.js`.
+
+1. Go to **pwabuilder.com**, paste `https://badhao.onrender.com`, let it read the manifest.
+2. **Package for Android** → download the APK. **Download and keep the signing key** — you need the same key to ship updates.
+3. Sideload the APK on your phone to test (allow install from unknown sources).
+4. To open without the browser bar: PWABuilder also gives you an `assetlinks.json` with your key's SHA-256 fingerprint. Put it at `app/static/.well-known/assetlinks.json` and push — `/.well-known/assetlinks.json` already serves it.
+
+**Rebuilding:** the APK is a Trusted Web Activity — it loads the live site, so a deploy to Render shows up in the app right away. Rebuild the APK only when the name, icon, package id or manifest change.
 
 ## API
 

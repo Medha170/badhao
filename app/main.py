@@ -24,7 +24,7 @@ from . import auth, db, plan, sarvam, summary, voice
 from .schemas import (CustomPlanIn, DayFocusIn, ExerciseIn, LoginIn, PlanModeIn, ProfileIn,
                       SessionIn, SetIn, SignupIn, SpeakIn, SplitIn, SwapIn, TranslateIn)
 
-__version__ = "0.16.0"
+__version__ = "0.17.0"
 
 AUTH_COOKIE = "badhao_auth"
 AUTH_MAX_AGE = 60 * 60 * 24 * 30   # 30 days
@@ -496,6 +496,32 @@ def update_profile(body: ProfileIn, conn: sqlite3.Connection = Depends(get_conn)
             db.set_profile(conn, field, value)
     conn.commit()
     return _refresh_level(conn)
+
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    """The PWA manifest — PWABuilder and Chrome read this to build the Android app."""
+    return FileResponse(STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+def service_worker():
+    """Served from the root so its scope covers the whole app."""
+    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")
+
+
+@app.get("/.well-known/assetlinks.json")
+def assetlinks():
+    """Digital Asset Links for the Android app (Trusted Web Activity).
+
+    PWABuilder gives you this file with your signing key's SHA-256 fingerprint —
+    drop it at app/static/.well-known/assetlinks.json and the APK opens without
+    the browser address bar.
+    """
+    path = STATIC_DIR / ".well-known" / "assetlinks.json"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="assetlinks.json not added yet")
+    return FileResponse(path, media_type="application/json")
 
 
 @app.get("/")

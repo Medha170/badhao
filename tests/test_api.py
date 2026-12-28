@@ -276,3 +276,20 @@ def test_cardio_machines_are_in_the_library(client):
     ex = client.get("/api/exercises/treadmill").json()
     assert ex["measure"] == "duration"
     assert len(ex["cues"]) == 3
+
+
+def test_pwa_files_are_served(client):
+    page = client.get("/").text
+    assert 'rel="manifest"' in page
+
+    m = client.get("/manifest.webmanifest")
+    assert m.status_code == 200
+    assert "manifest+json" in m.headers["content-type"]
+    body = m.json()
+    assert body["short_name"] == "Badhao" and body["display"] == "standalone"
+    assert len(body["icons"]) == 3 and all(i["src"].startswith("/static/") for i in body["icons"])
+
+    assert client.get("/sw.js").status_code == 200
+    assert client.get("/static/icon-192.png").status_code == 200
+    assert client.get("/static/icon-512.png").status_code == 200
+    assert client.get("/.well-known/assetlinks.json").status_code == 404   # added after PWABuilder
