@@ -78,11 +78,27 @@
   }
 
   // the form asks for reps or seconds depending on the lift ("plank" is a hold)
+  function isCardio(exerciseId) {
+    const ex = state.exercises.find((e) => e.id === exerciseId);
+    return !!ex && ex.kind === "cardio";
+  }
+
+  // cardio is spoken and typed in minutes; a hold or a stretch is in seconds
+  function durationLabel(seconds, exerciseId) {
+    if (isCardio(exerciseId)) return `${Math.round(seconds / 60)} min`;
+    return `${seconds} s${holdWord(exerciseId)}`;
+  }
+
   function syncMeasureField() {
     const ex = state.exercises.find((e) => e.id === $("set-exercise").value);
     const timed = ex && ex.measure === "duration";
     $("field-reps").classList.toggle("hidden", !!timed);
     $("field-seconds").classList.toggle("hidden", !timed);
+    if (timed) {
+      const cardio = ex.kind === "cardio";
+      $("set-seconds-label").textContent = cardio ? "Minutes" : "Seconds";
+      $("set-seconds").value = cardio ? 15 : 40;
+    }
   }
 
   function show(view) {
@@ -144,7 +160,10 @@
     // timed next-up (a stretch, a plank, a cardio block) -> a countdown that offers to log itself
     const stretchBtn = $("btn-stretch");
     if (s.next_up && s.next_up.duration_seconds) {
-      stretchBtn.textContent = `Start ${s.next_up.duration_seconds} s timer`;
+      const secs = s.next_up.duration_seconds;
+      stretchBtn.textContent = isCardio(s.next_up.exercise_id)
+        ? `Start ${Math.round(secs / 60)} min timer`
+        : `Start ${secs} s timer`;
       stretchBtn.classList.remove("hidden");
     } else {
       stretchBtn.classList.add("hidden");
@@ -181,13 +200,14 @@
         group.appendChild(
           el("div", { class: "set-row" }, [
             el("span", { class: "set-main" }, [
-              el("span", { class: "kg", text: set.duration_seconds != null ? `${set.duration_seconds} s` : `${fmt(set.weight_kg)} kg` }),
               el("span", {
+                class: "kg",
                 text:
                   set.duration_seconds != null
-                    ? holdWord(set.exercise_id)
-                    : `  ×  ${set.reps} reps`,
+                    ? durationLabel(set.duration_seconds, set.exercise_id)
+                    : `${fmt(set.weight_kg)} kg`,
               }),
+              el("span", { text: set.duration_seconds != null ? "" : `  ×  ${set.reps} reps` }),
             ]),
             el("button", {
               class: "del",
@@ -216,16 +236,19 @@
     const weight_kg = Number($("set-weight").value) || 0;
     const ex = state.exercises.find((e) => e.id === exercise_id);
     const timed = ex && ex.measure === "duration";
+    const cardio = timed && ex.kind === "cardio";
     const reps = Number($("set-reps").value);
-    const seconds = Number($("set-seconds").value);
-    if (!exercise_id || !(weight_kg >= 0) || (timed ? !(seconds >= 1) : !(reps >= 1))) {
-      toast(timed ? "Check the seconds" : "Check the weight and reps");
+    // the form takes minutes for a cardio machine, seconds for a hold or a stretch
+    const entered = Number($("set-seconds").value);
+    const seconds = cardio ? Math.round(entered * 60) : entered;
+    if (!exercise_id || !(weight_kg >= 0) || (timed ? !(entered >= 1) : !(reps >= 1))) {
+      toast(timed ? (cardio ? "Check the minutes" : "Check the seconds") : "Check the weight and reps");
       return;
     }
     const body = timed
       ? { exercise_id, weight_kg, duration_seconds: seconds, source: "manual" }
       : { exercise_id, weight_kg, reps, source: "manual" };
-    const label = timed ? `${seconds} s${holdWord(exercise_id)}` : `${fmt(weight_kg)} kg × ${reps}`;
+    const label = timed ? durationLabel(seconds, exercise_id) : `${fmt(weight_kg)} kg × ${reps}`;
     try {
       const res = await api(`/api/sessions/${state.sessionId}/sets`, {
         method: "POST",
@@ -317,7 +340,7 @@
     for (const ex of s.per_exercise) {
       const n = `${ex.sets} set${ex.sets > 1 ? "s" : ""}`;
       const detail = ex.time_seconds
-        ? `${n} · ${ex.time_seconds} s${holdWord(ex.exercise_id)}`
+        ? `${n} · ${durationLabel(ex.time_seconds, ex.exercise_id)}`
         : `${n} · ${fmt(ex.tonnage_kg)} kg`;
       view.appendChild(
         el("div", { class: "pr" }, [el("span", { text: ex.name }), el("span", { class: "muted", text: detail })])
@@ -1244,7 +1267,7 @@
     }
     for (const s of res.sets) {
       const main = s.duration_seconds != null
-        ? `${s.duration_seconds} s${holdWord(s.exercise_id)}`
+        ? durationLabel(s.duration_seconds, s.exercise_id)
         : `${fmt(s.weight_kg)} kg × ${s.reps} reps`;
       const note =
         `${main} · ${s.sets} set${s.sets > 1 ? "s" : ""}` +

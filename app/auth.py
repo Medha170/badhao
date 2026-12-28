@@ -36,11 +36,11 @@ def public(row: sqlite3.Row) -> dict:
 
 def create_user(conn: sqlite3.Connection, email: str, username: str, password: str) -> sqlite3.Row:
     """Insert a user. Raises sqlite3.IntegrityError if the email or username is taken."""
-    cur = conn.execute(
-        "INSERT INTO users (email, username, password_hash, created_at) VALUES (?, ?, ?, ?)",
+    row = conn.execute(
+        "INSERT INTO users (email, username, password_hash, created_at) VALUES (?, ?, ?, ?) RETURNING id",
         (email, username, hash_password(password), datetime.now(timezone.utc).isoformat()),
-    )
-    return conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+    ).fetchone()
+    return conn.execute("SELECT * FROM users WHERE id = ?", (row["id"],)).fetchone()
 
 
 def find_user(conn: sqlite3.Connection, identifier: str) -> sqlite3.Row | None:
@@ -133,8 +133,8 @@ def find_or_create_google_user(conn: sqlite3.Connection, email: str, name: str) 
     if row:
         return row
     username = unique_username(conn, email.split("@")[0])
-    cur = conn.execute(
-        "INSERT INTO users (email, username, password_hash, created_at) VALUES (?, ?, ?, ?)",
+    row = conn.execute(
+        "INSERT INTO users (email, username, password_hash, created_at) VALUES (?, ?, ?, ?) RETURNING id",
         (email, username, "google$", datetime.now(timezone.utc).isoformat()),
-    )
-    return conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+    ).fetchone()
+    return conn.execute("SELECT * FROM users WHERE id = ?", (row["id"],)).fetchone()

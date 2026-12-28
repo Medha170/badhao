@@ -81,8 +81,19 @@ Then open http://127.0.0.1:8000/ on your phone (same Wi-Fi) or in a narrow brows
 
 Notes:
 - A free instance sleeps when idle; the first visit after a nap takes a little while to wake.
-- On the free plan the disk is ephemeral: the SQLite file is rebuilt and reseeded (61 exercises) whenever the service restarts **or spins down after 15 idle minutes** — accounts, sessions and plans go with it. That is why a sign-in can be needed again the next day. Workarounds: ping the service every ~10 minutes with a free uptime monitor so it never sleeps, or move the database to Render Postgres / attach a disk on a paid instance.
+- On the free plan the disk is ephemeral: the SQLite file is rebuilt and reseeded whenever the service restarts **or spins down after 15 idle minutes** — accounts, sessions and plans go with it. Set `DATABASE_URL` (see *Persist the data* below) to keep everything in Postgres instead.
 - `Dockerfile` is in the repo if you would rather use Hugging Face Spaces, Fly or Railway.
+
+## Persist the data (Render Postgres, free)
+
+A Render free web service has an ephemeral filesystem: SQLite is wiped every time it spins down (15 idle minutes) or redeploys — which also signs everyone out. The app speaks Postgres too: set `DATABASE_URL` and it uses that instead. SQLite stays the default locally and for the tests.
+
+1. Render → **New → Postgres** → create a free database (free ones expire 30 days after creation).
+2. Copy its **Internal Database URL**.
+3. On the `badhao` web service → **Environment** → add `DATABASE_URL` = that URL → save (it redeploys).
+4. Done — tables and the 61 exercises are created on first start.
+
+Using the *external* database URL from your laptop? Add `?sslmode=require` to it.
 
 ## Android app (PWABuilder)
 

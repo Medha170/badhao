@@ -1,10 +1,25 @@
-"""SQLite storage for Badhao: schema, connection, and the exercise seed."""
+"""Storage for Badhao: schema, connection and the exercise seed.
+
+SQLite by default (zero setup, tests use it). If DATABASE_URL is set — a Postgres
+URL, e.g. Render Postgres — the same code runs on Postgres, so the data survives
+a restart.
+"""
 from __future__ import annotations
 
 import json
 import os
 import sqlite3
 from pathlib import Path
+
+try:  # psycopg is only needed when DATABASE_URL is set
+    import psycopg
+    from psycopg import errors as pg_errors
+    from psycopg.rows import dict_row
+
+    INTEGRITY_ERRORS = (sqlite3.IntegrityError, pg_errors.IntegrityError)
+except Exception:  # pragma: no cover - psycopg not installed
+    psycopg = None
+    INTEGRITY_ERRORS = (sqlite3.IntegrityError,)
 
 DEFAULT_DB = "data/badhao.db"
 
@@ -73,7 +88,58 @@ CREATE TABLE IF NOT EXISTS profile (
 );
 """
 
+# The same tables for Postgres: identity columns instead of AUTOINCREMENT, DOUBLE PRECISION.
+SCHEMA_PG = (
+    SCHEMA.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY")
+    .replace("weight_kg        REAL", "weight_kg        DOUBLE PRECISION")
+)
+
 DEFAULT_PROFILE = {"body_weight_kg": "70", "rest_seconds": "90"}
+
+
+def database_url() -> str:
+    """A Postgres URL when one is configured (DATABASE_URL), else ''."""
+    return os.environ.get("DATABASE_URL", "").strip()
+
+
+def is_postgres() -> bool:
+    return bool(database_url())
+
+
+class PgConn:
+    """A psycopg connection dressed in the small slice of the sqlite3 API this app uses."""
+
+    user_id: int = 0
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def execute(self, sql: str, params=()):
+        cur = self._conn.cursor(row_factory=dict_row)
+        cur.execute(sql.replace("?", "%s"), params)
+        return cur
+
+    def executemany(self, sql: str, seq):
+        cur = self._conn.cursor()
+        cur.executemany(sql.replace("?", "%s"), seq)
+        return cur
+
+    def executescript(self, sql: str):
+        with self._conn.cursor() as cur:
+            cur.execute(sql)
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
+
+
+def is_postgres_conn(conn) -> bool:
+    return isinstance(conn, PgConn)
 
 
 def db_path() -> str:
@@ -87,7 +153,11 @@ class BadhaoConn(sqlite3.Connection):
     user_id: int = 0
 
 
-def connect(path: str | None = None) -> sqlite3.Connection:
+def connect(path: str | None = None):
+    if path is None and is_postgres():
+        if psycopg is None:
+            raise RuntimeError("DATABASE_URL is set but psycopg is not installed")
+        return PgConn(psycopg.connect(database_url()))
     p = path or db_path()
     Path(p).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(p, check_same_thread=False, factory=BadhaoConn)
@@ -169,12 +239,16 @@ def _migrate(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def init_db(conn: sqlite3.Connection) -> None:
-    conn.executescript(SCHEMA)
-    _migrate(conn)
+def init_db(conn) -> None:
+    if is_postgres_conn(conn):
+        conn.executescript(SCHEMA_PG)
+    else:
+        conn.executescript(SCHEMA)
+        _migrate(conn)
     seed_exercises(conn)
     conn.executemany(
-        "INSERT OR IGNORE INTO profile(user_id, key, value) VALUES (0, ?, ?)",
+        "INSERT INTO profile(user_id, key, value) VALUES (0, ?, ?) "
+        "ON CONFLICT (user_id, key) DO NOTHING",
         list(DEFAULT_PROFILE.items()),
     )
     conn.commit()
@@ -205,11 +279,12 @@ def seed_exercises(conn: sqlite3.Connection) -> int:
             kind, pattern, level, phase,
         ))
     conn.executemany(
-        """INSERT OR IGNORE INTO exercises
+        """INSERT INTO exercises
            (id, name, aliases, primary_muscles, secondary_muscles, equipment,
             cues, mistake, youtube_query, youtube_id, measure,
             kind, pattern, min_level, phase)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO NOTHING""",
         rows,
     )
     # rows that already existed keep their data but take the seed's tags

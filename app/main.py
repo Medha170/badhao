@@ -85,8 +85,9 @@ def get_conn(request: Request):
 def _claim_anonymous(conn: sqlite3.Connection, user_id: int) -> None:
     """Hand whatever was built before signing in over to the new account."""
     conn.execute(
-        "INSERT OR REPLACE INTO profile (user_id, key, value) "
-        "SELECT ?, key, value FROM profile WHERE user_id = 0",
+        "INSERT INTO profile (user_id, key, value) "
+        "SELECT ?, key, value FROM profile WHERE user_id = 0 "
+        "ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value",
         (user_id,),
     )
     conn.execute("UPDATE sessions SET user_id = ? WHERE user_id = 0", (user_id,))
@@ -118,7 +119,7 @@ def signup(body: SignupIn, response: Response, conn: sqlite3.Connection = Depend
         raise HTTPException(status_code=400, detail="Password needs at least 6 characters")
     try:
         user = auth.create_user(conn, email, username, body.password)
-    except sqlite3.IntegrityError:
+    except db.INTEGRITY_ERRORS:
         raise HTTPException(status_code=409, detail="That email or username is already taken")
 
     _claim_anonymous(conn, user["id"])
@@ -342,11 +343,12 @@ def create_exercise(body: ExerciseIn, conn: sqlite3.Connection = Depends(get_con
 def start_session(body: SessionIn, conn: sqlite3.Connection = Depends(get_conn)):
     plan_json = json.dumps([p.model_dump() for p in body.plan]) if body.plan else ""
     cur = conn.execute(
-        "INSERT INTO sessions (user_id, started_at, note, plan) VALUES (?, ?, ?, ?)",
+        "INSERT INTO sessions (user_id, started_at, note, plan) VALUES (?, ?, ?, ?) RETURNING id",
         (db.who(conn), now_iso(), body.note, plan_json),
     )
+    new_id = cur.fetchone()["id"]
     conn.commit()
-    row = _session_or_404(conn, cur.lastrowid)
+    row = _session_or_404(conn, new_id)
     return {
         "id": row["id"],
         "started_at": row["started_at"],
@@ -413,15 +415,16 @@ def add_set(session_id: int, body: SetIn, conn: sqlite3.Connection = Depends(get
     cur = conn.execute(
         """INSERT INTO sets
            (session_id, exercise_id, weight_kg, reps, duration_seconds, rir, source, logged_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""",
         (session_id, body.exercise_id, body.weight_kg, body.reps, body.duration_seconds,
          body.rir, body.source, logged_at),
     )
+    new_id = cur.fetchone()["id"]
     conn.commit()
     row = conn.execute(
         """SELECT s.*, e.name AS exercise_name
            FROM sets s JOIN exercises e ON e.id = s.exercise_id WHERE s.id = ?""",
-        (cur.lastrowid,),
+        (new_id,),
     ).fetchone()
     best_before = summary.previous_best(conn, body.exercise_id, logged_at)
     return {
