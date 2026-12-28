@@ -6,6 +6,7 @@ when it sees a reason the rules miss, and the override is shown to the user.
 from __future__ import annotations
 
 import json
+import random
 
 LEVELS = ("beginner", "intermediate", "advanced")
 GOALS = ("fat_loss", "muscle_gain", "strength", "general_fitness", "endurance")
@@ -182,6 +183,14 @@ def _pick(exercises, kind, pattern, level_num, counts, offset, phase=None, today
             return None
         pool = fresh or pool
     return pool[offset % len(pool)]
+
+
+def _pool(exercises: list[dict], kind: str, phase: str | None = None) -> list[dict]:
+    """The exercises a custom day may wrap itself in: stretches of a phase, or cardio machines."""
+    return sorted(
+        [e for e in exercises if e["kind"] == kind and (phase is None or e.get("phase") == phase)],
+        key=lambda e: e["id"],
+    )
 
 
 def _core_item(ex: dict, sets: int, reps: int, hold: int) -> dict:
@@ -432,26 +441,21 @@ def build_custom_plan(profile: dict, exercises: list[dict], custom_days: list[di
     level_num = LEVEL_NUM.get(level, 1)
     by_id = {e["id"]: e for e in exercises}
 
-    counts: dict[str, int] = {}
+    warm_pool = _pool(exercises, "stretch", "warmup")
+    cool_pool = _pool(exercises, "stretch", "cooldown")
+    cardio_pool = _pool(exercises, "cardio")
     out_days = []
 
     for i, d in enumerate(custom_days):
-        today: set[str] = set()
+        # the wrapper is picked at random, fresh for every day (and the same on every reload)
+        rng = random.Random(f"badhao-custom-day-{i}")
 
-        def take(kind, pattern, offset, phase=None):
-            ex = _pick(exercises, kind, pattern, level_num, counts, offset, phase=phase, today=today)
-            if ex:
-                counts[ex["id"]] = counts.get(ex["id"], 0) + 1
-                today.add(ex["id"])
-            return ex
+        warmup = [
+            {"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": STRETCH_SECONDS, "sets": 1}
+            for ex in rng.sample(warm_pool, min(WARMUP_COUNT, len(warm_pool)))
+        ]
 
-        warmup = []
-        for k in range(WARMUP_COUNT):
-            ex = take("stretch", None, i + k, phase="warmup")
-            if ex:
-                warmup.append({"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": STRETCH_SECONDS, "sets": 1})
-
-        cardio_ex = take("cardio", None, i)
+        cardio_ex = rng.choice(cardio_pool) if cardio_pool else None
         cardio = (
             {"exercise_id": cardio_ex["id"], "name": cardio_ex["name"], "duration_min": cardio_min}
             if cardio_ex else None
@@ -477,11 +481,10 @@ def build_custom_plan(profile: dict, exercises: list[dict], custom_days: list[di
                 item["reps"] = int(applied["reps"]) if "reps" in applied else int(it.get("reps") or reps_default)
             main.append(item)
 
-        cooldown = []
-        for k in range(COOLDOWN_COUNT):
-            ex = take("stretch", None, i + k, phase="cooldown")
-            if ex:
-                cooldown.append({"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": STRETCH_SECONDS, "sets": 1})
+        cooldown = [
+            {"exercise_id": ex["id"], "name": ex["name"], "duration_seconds": STRETCH_SECONDS, "sets": 1}
+            for ex in rng.sample(cool_pool, min(COOLDOWN_COUNT, len(cool_pool)))
+        ]
 
         minutes = 1.5 + cardio_min + 1.5
         for m in main:
@@ -531,6 +534,10 @@ Reply with JSON only, nothing else:
 Each note is one sentence under 20 words, specific to this week (for example the cardio time,
 the rest time, or a day that looks heavy for the level). Do not invent injuries or medical
 history and do not give medical advice.
+Judge the work inside each planned day — sets x reps, rest, cardio, core — against the person's
+level and experience. Do NOT use the number of days as a measure of the plan: people plan only
+the days they can actually do, so a one-day or two-day plan is not "too little" by itself.
+Say "too little" only when a single day's work is too easy for their level.
 In "tweaks" put only the lifting knobs you would actually change (rest, reps, sets) — never cardio
 time or stretches, those stay fixed. Leave out what you would not change; if the week is fine,
 send an empty object."""

@@ -598,3 +598,39 @@ def test_the_review_works_on_the_users_own_plan_too(client, monkeypatch):
     assert applied["mode"] == "custom"
     assert applied["days"][0]["main"][0]["sets"] == 4   # the tweak overrides the typed 3
     assert applied["tweaks"] == {"sets": 4}
+
+
+def test_a_custom_day_wraps_itself_in_random_stretches_and_cardio(client):
+    _save(client, days_per_week=3)
+    days = [
+        {"title": f"Mine {i}", "exercises": [{"exercise_id": "barbell-bench-press", "sets": 3, "reps": 8}]}
+        for i in range(3)
+    ]
+    p = client.put("/api/plan/custom", json={"days": days}).json()
+    for d in p["days"]:
+        assert len(d["warmup"]) == 3 and len(d["cooldown"]) == 3
+        assert d["cardio"] and d["cardio"]["duration_min"] == p["cardio_min"]
+        assert len({w["exercise_id"] for w in d["warmup"]}) == 3      # no repeats within a day
+
+    # each day gets a fresh pick, and it does not change when the plan is read again
+    assert [w["name"] for w in p["days"][0]["warmup"]] != [w["name"] for w in p["days"][1]["warmup"]]
+    again = client.get("/api/plan").json()
+    assert [w["name"] for w in again["days"][0]["warmup"]] == [w["name"] for w in p["days"][0]["warmup"]]
+
+
+def test_the_review_does_not_judge_by_the_number_of_days(client, monkeypatch):
+    from app import sarvam
+
+    seen = {}
+
+    def fake(messages, **kw):
+        seen["system"] = messages[0]["content"]
+        return '{"verdict": "ok", "notes": ["Solid day."], "tweaks": {}}'
+
+    monkeypatch.setattr(sarvam, "chat", fake)
+    _save(client, days_per_week=1)
+    client.put("/api/plan/custom", json={"days": [
+        {"title": "My only day", "exercises": [{"exercise_id": "barbell-bench-press", "sets": 4, "reps": 8}]},
+    ]})
+    assert client.post("/api/plan/review").status_code == 200
+    assert "Do NOT use the number of days" in seen["system"]
