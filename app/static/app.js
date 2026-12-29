@@ -780,7 +780,7 @@
           text: "Review my plan",
           onclick: () => reviewPlan(reviewBox, langSel.value),
         }),
-        el("button", { class: "chip-btn", text: "Add a day", onclick: () => openCustomBuilder() }),
+        el("button", { class: "chip-btn", text: "Add another day", onclick: () => openCustomBuilder() }),
       ];
       if (tweaked) {
         actions.push(el("button", { class: "chip-btn", text: "Clear tweaks", onclick: clearTweaks }));
@@ -788,7 +788,7 @@
       body.appendChild(el("div", { class: "day-actions" }, actions));
       body.appendChild(reviewBox);
 
-      for (const d of p.days) body.appendChild(dayCard(d, p));
+      p.days.forEach((d, idx) => body.appendChild(dayCard(d, p, idx)));
       return;
     }
     body.appendChild(
@@ -797,7 +797,7 @@
     openCustomBuilder();
   }
 
-  function dayCard(d, p) {
+  function dayCard(d, p, customIndex) {
     const card = el("div", { class: "card" });
     card.appendChild(
       el("div", { class: "row-between" }, [
@@ -812,6 +812,11 @@
     if (!custom) {
       actions.push(
         el("button", { class: "chip-btn", text: "Change focus", onclick: () => openFocusPicker(card, d) })
+      );
+    }
+    if (custom && customIndex != null) {
+      actions.push(
+        el("button", { class: "chip-btn", text: "Remove day", onclick: () => removeCustomDay(customIndex) })
       );
     }
     card.appendChild(el("div", { class: "day-actions" }, actions));
@@ -836,6 +841,18 @@
     );
     section("Cool-down", d.cooldown.map((w) => planRow(w.name, `${w.duration_seconds} s`)));
     return card;
+  }
+
+  async function removeCustomDay(idx) {
+    const existing = (state.plan && state.plan.custom_days) || [];
+    const days = existing.filter((_, i) => i !== idx);
+    try {
+      await api("/api/plan/custom", { method: "PUT", body: JSON.stringify({ days }) });
+      toast("Day removed");
+      await loadPlanWeek();
+    } catch (e) {
+      toast("Could not remove the day: " + e.message);
+    }
   }
 
   async function applyTweaks(tweaks) {
@@ -1137,7 +1154,7 @@
       $("custom-title").value = "";
       customDraft = [];
       planTab = "custom";
-      toast("Saved your day");
+      toast("Saved your day — tap Add another day for the next one");
       await loadPlanWeek();
     } catch (e) {
       toast("Could not save the day: " + e.message);
