@@ -321,3 +321,22 @@ body.signed-out { padding-bottom: 24px; }
 .topbar-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .user-chip { font-size: 13px; font-weight: 700; color: var(--text); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-right .auth-btn { max-width: none; flex: 0 0 auto; }
+
+/* ---------------------------------------------------------------- collapsible day cards */
+.day-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.day-body { margin-top: 10px; }
+.voice-hint { margin: 6px 0 12px; }
+#custom-no-match { margin-top: 8px; }

@@ -133,3 +133,7 @@ class TweaksIn(BaseModel):
 
 class ReviewIn(BaseModel):
     language_code: str = "en-IN"
+
+
+class AutofillIn(BaseModel):
+    name: str = Field(min_length=2, max_length=60)

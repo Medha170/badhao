@@ -295,3 +295,36 @@ def test_pwa_files_are_served(client):
     links = client.get("/.well-known/assetlinks.json")   # added after PWABuilder signed the APK
     assert links.status_code == 200
     assert links.json()[0]["target"]["package_name"].startswith("com.")
+
+
+def test_autofill_fills_the_lift_form_with_a_tool_call(client, monkeypatch):
+    from app import sarvam
+
+    seen = {}
+
+    def fake_tool(messages, tools, tool_choice=None, **kw):
+        seen["tools"] = tools
+        seen["choice"] = tool_choice
+        return {"aliases": ["cable fly"], "primary_muscles": ["chest"], "secondary_muscles": ["front delts"],
+                "equipment": "cable machine", "cues": ["Elbows slightly bent", "Squeeze at the front", "Come back slowly"],
+                "mistake": "Swinging the body", "measure": "reps"}
+
+    monkeypatch.setattr(sarvam, "chat_tool", fake_tool)
+    r = client.post("/api/exercises/autofill", json={"name": "Cable Chest Press"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["primary_muscles"] == ["chest"] and body["equipment"] == "cable machine"
+    assert len(body["cues"]) == 3 and body["mistake"] == "Swinging the body"
+    assert seen["tools"][0]["function"]["name"] == "fill_exercise"
+    assert seen["choice"]["function"]["name"] == "fill_exercise"
+
+
+def test_autofill_reports_a_model_failure(client, monkeypatch):
+    from app import sarvam
+
+    def boom(*a, **k):
+        raise sarvam.SarvamError(500, "internal", "nope")
+
+    monkeypatch.setattr(sarvam, "chat_tool", boom)
+    r = client.post("/api/exercises/autofill", json={"name": "Cable Chest Press"})
+    assert r.status_code == 502

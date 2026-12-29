@@ -526,6 +526,35 @@
 
 
   // ------------------------------------------------------------ add a lift
+  async function autofillLift() {
+    const name = $("lift-name").value.trim();
+    if (name.length < 2) {
+      toast("Type the name of the lift first");
+      $("lift-name").focus();
+      return;
+    }
+    const btn = $("btn-lift-autofill");
+    btn.disabled = true;
+    btn.textContent = "Asking Sarvam 105B…";
+    try {
+      const r = await api("/api/exercises/autofill", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      const muscles = [...(r.primary_muscles || []), ...(r.secondary_muscles || [])].join(", ");
+      if (muscles) $("lift-muscles").value = muscles;
+      if (r.equipment) $("lift-equipment").value = r.equipment;
+      if (r.cues && r.cues.length) $("lift-cues").value = r.cues.join("\n");
+      if (r.mistake) $("lift-mistake").value = r.mistake;
+      toast("Filled by Sarvam 105B — check it and save");
+    } catch (e) {
+      toast("Could not autofill: " + e.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Autofill the rest with Sarvam 105B";
+    }
+  }
+
   async function addLift(evt) {
     evt.preventDefault();
     const name = $("lift-name").value.trim();
@@ -798,13 +827,14 @@
   }
 
   function dayCard(d, p, customIndex) {
-    const card = el("div", { class: "card" });
-    card.appendChild(
-      el("div", { class: "row-between" }, [
-        el("strong", { text: `Day ${d.day} · ${d.title}` }),
-        el("span", { class: "muted small", text: `≈ ${d.estimated_min} min` }),
-      ])
-    );
+    const card = el("div", { class: "card day-card" });
+    const body = el("div", { class: "day-body hidden" });
+    const head = el("button", { class: "day-head", type: "button" }, [
+      el("strong", { text: `Day ${d.day} · ${d.title}` }),
+      el("span", { class: "muted small", text: `≈ ${d.estimated_min} min ▾` }),
+    ]);
+    head.addEventListener("click", () => body.classList.toggle("hidden"));
+    card.appendChild(head);
     const custom = p.mode === "custom";
     const actions = [
       el("button", { class: "chip-btn", text: "Start this day", onclick: () => startDayFromPlan(d) }),
@@ -819,12 +849,12 @@
         el("button", { class: "chip-btn", text: "Remove day", onclick: () => removeCustomDay(customIndex) })
       );
     }
-    card.appendChild(el("div", { class: "day-actions" }, actions));
+    body.appendChild(el("div", { class: "day-actions" }, actions));
 
     const section = (title, rows) => {
       if (!rows.length) return;
-      card.appendChild(el("div", { class: "plan-section-title", text: title }));
-      rows.forEach((r) => card.appendChild(r));
+      body.appendChild(el("div", { class: "plan-section-title", text: title }));
+      rows.forEach((r) => body.appendChild(r));
     };
 
     section("Warm-up", d.warmup.map((w) => planRow(w.name, `${w.duration_seconds} s`)));
@@ -840,6 +870,7 @@
       d.core.map((c) => planRow(c.name, `${c.sets} × ${setDetail(c)}`, custom ? null : c.exercise_id))
     );
     section("Cool-down", d.cooldown.map((w) => planRow(w.name, `${w.duration_seconds} s`)));
+    card.appendChild(body);
     return card;
   }
 
@@ -1091,6 +1122,10 @@
         ? matches.map((e) => el("option", { value: e.id, text: e.name }))
         : [el("option", { value: "", text: "No lift matches that" })])
     );
+    $("custom-no-match").classList.toggle("hidden", !!matches.length);
+    $("custom-no-match-text").textContent = matches.length
+      ? ""
+      : `No lift matches “${(query || "").trim()}” yet — add it in Coach first.`;
     syncCustomMeasure();
   }
 
@@ -1265,6 +1300,8 @@
   // ------------------------------------------------------------ voice log
   let recorder = null;
   let chunks = [];
+  let voiceTimer = null;
+  const VOICE_LIMIT_MS = 30000;   // Saaras REST takes clips up to 30 seconds
 
   function setVoiceButton(recording) {
     const b = $("btn-voice");
@@ -1289,6 +1326,7 @@
         if (e.data && e.data.size) chunks.push(e.data);
       };
       recorder.onstop = async () => {
+        clearTimeout(voiceTimer);
         stream.getTracks().forEach((t) => t.stop());
         // the recorder's mimeType can be "audio/webm;codecs=opus" — Sarvam wants the bare type
         const mime = (recorder.mimeType || "audio/webm").split(";")[0];
@@ -1298,6 +1336,13 @@
       };
       recorder.start();
       setVoiceButton(true);
+      clearTimeout(voiceTimer);
+      voiceTimer = setTimeout(() => {
+        if (recorder && recorder.state === "recording") {
+          toast("30 seconds — stopping there");
+          recorder.stop();
+        }
+      }, VOICE_LIMIT_MS);
     } catch (e) {
       toast("Mic permission needed: " + e.message);
     }
@@ -1720,6 +1765,14 @@
     $("form-plan").addEventListener("submit", savePlan);
     $("custom-exercise").addEventListener("change", syncCustomMeasure);
     $("custom-search").addEventListener("input", (e) => fillCustomExerciseSelect(e.target.value));
+    $("btn-custom-to-coach").addEventListener("click", () => {
+      const q = $("custom-search").value.trim();
+      show("coach");
+      $("form-lift").classList.remove("hidden");
+      $("lift-name").value = q;
+      $("lift-name").focus();
+      $("form-lift").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
     $("btn-custom-add").addEventListener("click", addCustomExercise);
     $("btn-custom-save").addEventListener("click", saveCustomDay);
     $("btn-custom-cancel").addEventListener("click", () => {
@@ -1745,6 +1798,11 @@
       coachSearchTimer = setTimeout(() => loadCoachList(q), 250);
     });
     $("btn-add-lift").addEventListener("click", () => $("form-lift").classList.toggle("hidden"));
+    $("btn-lift-close").addEventListener("click", () => {
+      $("form-lift").classList.add("hidden");
+      $("form-lift").reset();
+    });
+    $("btn-lift-autofill").addEventListener("click", autofillLift);
     $("form-lift").addEventListener("submit", addLift);
 
     document.querySelectorAll(".nav button").forEach((b) => {

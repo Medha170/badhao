@@ -9,6 +9,7 @@ Four calls, one key (SARVAM_API_KEY, sent as `api-subscription-key`):
 from __future__ import annotations
 
 import base64
+import json
 import os
 
 import httpx
@@ -98,6 +99,36 @@ def chat(
         return resp.json()["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, ValueError) as exc:  # odd reply shape
         raise SarvamError(resp.status_code, "bad_response", f"Unexpected chat reply: {exc}") from exc
+
+
+def chat_tool(
+    messages: list[dict],
+    tools: list[dict],
+    tool_choice: str | dict = "required",
+    model: str = "sarvam-105b",
+    max_tokens: int = 500,
+) -> dict:
+    """Chat completions with a tool call: returns the parsed arguments of the first call."""
+    payload = {
+        "model": model,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "tools": tools,
+        "tool_choice": tool_choice,
+    }
+    with httpx.Client(timeout=CHAT_TIMEOUT) as client:
+        resp = client.post(f"{BASE}/v2/chat/completions", json=payload, headers=_headers())
+    if resp.status_code != 200:
+        _fail(resp)
+    try:
+        message = resp.json()["choices"][0]["message"]
+        calls = message.get("tool_calls") or []
+        if not calls:
+            raise SarvamError(resp.status_code, "no_tool_call", "the model did not call the tool")
+        args = calls[0]["function"]["arguments"]
+        return json.loads(args) if isinstance(args, str) else (args or {})
+    except (KeyError, IndexError, ValueError) as exc:
+        raise SarvamError(resp.status_code, "bad_response", f"Unexpected tool reply: {exc}") from exc
 
 
 def decide(state, questions: dict, model: str = "sarvam-prism") -> dict:

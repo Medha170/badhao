@@ -21,11 +21,11 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import auth, db, plan, sarvam, summary, voice
-from .schemas import (CustomPlanIn, DayFocusIn, ExerciseIn, LoginIn, PlanModeIn, ProfileIn,
-                      ReviewIn, SessionIn, SetIn, SignupIn, SpeakIn, SplitIn, SwapIn,
+from .schemas import (AutofillIn, CustomPlanIn, DayFocusIn, ExerciseIn, LoginIn, PlanModeIn,
+                      ProfileIn, ReviewIn, SessionIn, SetIn, SignupIn, SpeakIn, SplitIn, SwapIn,
                       TranslateIn, TweaksIn)
 
-__version__ = "0.20.0"
+__version__ = "0.21.0"
 
 AUTH_COOKIE = "badhao_auth"
 AUTH_MAX_AGE = 60 * 60 * 24 * 30   # 30 days
@@ -543,6 +543,69 @@ MAYURA_LANGUAGES = {
 }
 _TRANSLATION_CACHE: dict[str, dict] = {}
 _TRANSLATION_CACHE_MAX = 400
+
+
+FILL_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "fill_exercise",
+        "description": "Fill the details of a gym exercise from its name",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "aliases": {"type": "array", "items": {"type": "string"},
+                            "description": "other names people use for this exercise"},
+                "primary_muscles": {"type": "array", "items": {"type": "string"}},
+                "secondary_muscles": {"type": "array", "items": {"type": "string"}},
+                "equipment": {"type": "string"},
+                "cues": {"type": "array", "items": {"type": "string"},
+                         "description": "3 short form cues"},
+                "mistake": {"type": "string", "description": "the commonest mistake"},
+                "measure": {"type": "string", "enum": ["reps", "duration"],
+                            "description": "duration for a hold like a plank or wall sit"},
+            },
+            "required": ["primary_muscles", "equipment", "cues"],
+        },
+    },
+}
+
+FILL_PROMPT = (
+    "You fill a gym app's exercise library. Given the name of one exercise, call "
+    "fill_exercise with its muscles, equipment, three short form cues and the "
+    "commonest mistake. Keep every cue under 12 words. If the name is not a real "
+    "exercise, call it with empty lists."
+)
+
+
+def _str_list(value, limit: int = 6) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(v).strip() for v in value if str(v).strip()][:limit]
+
+
+@app.post("/api/exercises/autofill")
+def autofill_exercise(body: AutofillIn):
+    """Sarvam 105B fills the rest of the add-a-lift form — the name is all you type."""
+    name = body.name.strip()
+    try:
+        data = sarvam.chat_tool(
+            [{"role": "system", "content": FILL_PROMPT}, {"role": "user", "content": f"Exercise: {name}"}],
+            [FILL_TOOL],
+            tool_choice={"type": "function", "function": {"name": "fill_exercise"}},
+        )
+    except sarvam.SarvamError as e:
+        raise HTTPException(status_code=502, detail=f"Sarvam 105B failed ({e.status} {e.code}): {e.message}")
+    measure = data.get("measure") if data.get("measure") in ("reps", "duration") else "reps"
+    return {
+        "name": name,
+        "aliases": _str_list(data.get("aliases")),
+        "primary_muscles": _str_list(data.get("primary_muscles")),
+        "secondary_muscles": _str_list(data.get("secondary_muscles")),
+        "equipment": str(data.get("equipment") or "").strip()[:60],
+        "cues": _str_list(data.get("cues"), 3),
+        "mistake": str(data.get("mistake") or "").strip()[:120],
+        "measure": measure,
+    }
 
 
 @app.post("/api/exercises/{exercise_id}/translate")

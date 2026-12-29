@@ -8,7 +8,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/png" href="/static/icon-192.png" />
   <link rel="apple-touch-icon" href="/static/icon-192.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=25" />
+  <link rel="stylesheet" href="/static/styles.css?v=26" />
 </head>
 <body>
   <header class="topbar">
@@ -62,6 +62,9 @@
         </div>
 
         <button id="btn-voice" class="ghost voice-btn" type="button">Speak your set</button>
+        <p class="muted small voice-hint">
+          Say it in one go — the clip must be under 30 seconds. e.g. “aaj bench press 60 kg, 3 sets of 8 reps”
+        </p>
         <div id="voice-result" class="card hidden"></div>
 
         <form id="form-set" class="card">
@@ -117,8 +120,14 @@
       <button id="btn-add-lift" class="ghost small-btn" type="button">+ Add a lift</button>
 
       <form id="form-lift" class="card hidden">
+        <div class="row-between">
+          <strong>Add a lift</strong>
+          <button id="btn-lift-close" class="chip-btn" type="button">Close</button>
+        </div>
+
         <label for="lift-name">Name</label>
         <input id="lift-name" required maxlength="60" placeholder="e.g. Cable Chest Press" />
+        <button id="btn-lift-autofill" class="ghost small-btn" type="button">Autofill the rest with Sarvam 105B</button>
 
         <label for="lift-muscles">Muscles (comma separated)</label>
         <input id="lift-muscles" placeholder="chest, triceps" />
@@ -203,6 +212,11 @@
         <label for="custom-exercise">Exercise</label>
         <select id="custom-exercise"></select>
 
+        <div id="custom-no-match" class="hidden">
+          <p class="muted small" id="custom-no-match-text">No lift matches that.</p>
+          <button id="btn-custom-to-coach" class="chip-btn" type="button">Add this lift in Coach →</button>
+        </div>
+
         <div class="grid2">
           <div>
             <label for="custom-sets">Sets</label>
@@ -257,8 +271,8 @@
     <button data-view="history">History</button>
   </nav>
 
-  <footer class="stamp">Badhao v0.19.0 · UI build 28 Dec 2026</footer>
+  <footer class="stamp">Badhao v0.21.0 · UI build 28 Dec 2026</footer>
 
-  <script src="/static/app.js?v=29"></script>
+  <script src="/static/app.js?v=30"></script>
 </body>
 </html>
