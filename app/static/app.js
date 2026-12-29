@@ -1076,10 +1076,21 @@
     }
   }
 
-  function fillCustomExerciseSelect() {
+  function fillCustomExerciseSelect(query = "") {
     const sel = $("custom-exercise");
-    if (sel.options.length) return;
-    sel.replaceChildren(...state.exercises.map((e) => el("option", { value: e.id, text: e.name })));
+    const needle = (query || "").trim().toLowerCase();
+    // only lifts here — the stretches and the cardio come from the app, not the user
+    const lifts = state.exercises.filter((e) => e.kind === "lift");
+    const matches = lifts.filter(
+      (e) =>
+        !needle ||
+        `${e.name} ${(e.primary_muscles || []).join(" ")} ${e.equipment || ""}`.toLowerCase().includes(needle)
+    );
+    sel.replaceChildren(
+      ...(matches.length
+        ? matches.map((e) => el("option", { value: e.id, text: e.name }))
+        : [el("option", { value: "", text: "No lift matches that" })])
+    );
     syncCustomMeasure();
   }
 
@@ -1090,6 +1101,7 @@
   }
 
   function openCustomBuilder() {
+    $("custom-search").value = "";
     fillCustomExerciseSelect();
     customDraft = [];
     renderCustomDraft();
@@ -1123,7 +1135,10 @@
 
   function addCustomExercise() {
     const ex = state.exercises.find((e) => e.id === $("custom-exercise").value);
-    if (!ex) return;
+    if (!ex) {
+      toast("Search and pick a lift first");
+      return;
+    }
     const sets = Math.max(1, Number($("custom-sets").value) || 3);
     const n = Math.max(1, Number($("custom-reps").value) || 10);
     const item = { exercise_id: ex.id, name: ex.name, sets };
@@ -1704,6 +1719,7 @@
     $("btn-finish").addEventListener("click", finishSession);
     $("form-plan").addEventListener("submit", savePlan);
     $("custom-exercise").addEventListener("change", syncCustomMeasure);
+    $("custom-search").addEventListener("input", (e) => fillCustomExerciseSelect(e.target.value));
     $("btn-custom-add").addEventListener("click", addCustomExercise);
     $("btn-custom-save").addEventListener("click", saveCustomDay);
     $("btn-custom-cancel").addEventListener("click", () => {
